@@ -67,14 +67,14 @@ The glow's update rate is capped at 15, 30, or 60 fps. Playback state, watch-pag
 
 ```text
 Video source
-  +-- Dry gain ---------------------+
-  +-- Compressor --> Compressed gain+
-                                    |
-                                    v
+  +-- Dry gain ----------------------------------------------+
+  +-- Pre-comp gain --> Compressor (+3.5 dB) --> Wet gain ---+
+                                                             |
+                                                             v
   Bass --> Vocal --> Five-band EQ --> Volume --> Limiter --> Analyser --> Speakers
 ```
 
-The **Audio Normaliser** switches between the dry path and the compressed path using a short gain crossfade. The compressor has a -24 dB threshold, 30 dB knee, 12:1 ratio, 3 ms attack, and 250 ms release. Switching it on changes the audio dynamics. There is no per-video loudness measurement.
+The **Audio Normaliser** (opt-in, off by default) switches between the dry path and the compressed path using a short gain crossfade. The compressor has a -18 dB threshold, 24 dB knee, 4:1 ratio, 5 ms attack, and 250 ms release with +3.5 dB of makeup gain, while pre-compressor and wet gain stages track `video.volume` so YouTube's volume slider continues to scale loudness normally. Switching it on changes the audio dynamics. There is no per-video loudness measurement.
 
 The bass filter is an 80 Hz low shelf with 0 to 15 dB gain. The vocal filter is a peaking filter at 2.5 kHz with Q 1.2 and 0 to 12 dB gain. The five EQ bands are 60 Hz, 250 Hz, 1 kHz, 4 kHz, and 12 kHz, each adjustable by ±12 dB. The outer EQ bands use shelf filters; the three middle bands use peaking filters.
 
@@ -143,7 +143,7 @@ Default values come from `shared/defaults.js`. Preferences use `chrome.storage.s
 | `smoothness` | number | `50` | Classic temporal blend between successive frames, 0% to 100%. |
 | `removeBlackBars` | boolean | `true` | Detect and clip-crop dark borders around the video. |
 | `fps` | number | `30` | Glow update cap: 15, 30, or 60 fps. |
-| `audioNormalizer` | boolean | `true` | Volume Normalizer compressed audio path. |
+| `audioNormalizer` | boolean | `false` | Volume Normalizer opt-in compressed audio path (with player volume tracking). |
 | `audioBoost` | number | `100` | Volume gain, 100% to 300%. |
 | `bassBoost` | number | `0` | 80 Hz low-shelf gain, 0 to 15 dB. |
 | `vocalBoost` | number | `0` | 2.5 kHz presence gain, 0 to 12 dB. |
@@ -209,7 +209,7 @@ for file in popup/*.js content/*.js background/*.js shared/*.js; do
 done
 ```
 
-Run the full QA suite with `npm run lint`, `npm test` (`493` tests across `91` suites), `npm run eval:hide-ai`, `npm run check:size`, and `npm run test:e2e` (Chromium MV3 E2E smoke test using Puppeteer against the local YouTube SPA fixture).
+Run the full QA suite with `npm run lint`, `npm test` (`495` tests across `91` suites), `npm run eval:hide-ai`, `npm run check:size`, and `npm run test:e2e` (Chromium MV3 E2E smoke test using Puppeteer against the local YouTube SPA fixture).
 
 ### 6.2 Test files
 

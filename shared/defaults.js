@@ -33,7 +33,7 @@ var AURA_DEFAULTS = Object.freeze({
   smoothness: 50,        // % — temporal blend between frames
   removeBlackBars: true,
   fps: 30,               // max glow updates per second
-  audioNormalizer: true,
+  audioNormalizer: false,
   audioBoost: 100,       // %
   bassBoost: 0,          // dB (0 to 15)
   vocalBoost: 0,         // dB (0 to 12)

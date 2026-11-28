@@ -78,10 +78,10 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.ok(ctx.compressorNodes.length >= 2, 'Should create normalizer compressor and brickwall limiter');
 
     const normalizerComp = ctx.compressorNodes[0];
-    assert.strictEqual(normalizerComp.threshold.value, -24, 'Threshold must be -24 dB');
-    assert.strictEqual(normalizerComp.knee.value, 30, 'Knee must be 30 dB');
-    assert.strictEqual(normalizerComp.ratio.value, 12, 'Ratio must be 12:1');
-    assert.strictEqual(normalizerComp.attack.value, 0.003, 'Attack must be 3ms');
+    assert.strictEqual(normalizerComp.threshold.value, -18, 'Threshold must be -18 dB');
+    assert.strictEqual(normalizerComp.knee.value, 24, 'Knee must be 24 dB');
+    assert.strictEqual(normalizerComp.ratio.value, 4, 'Ratio must be 4:1');
+    assert.strictEqual(normalizerComp.attack.value, 0.005, 'Attack must be 5ms');
     assert.strictEqual(normalizerComp.release.value, 0.25, 'Release must be 250ms');
 
     const limiterComp = ctx.compressorNodes[1];
@@ -337,7 +337,7 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(source.connections.length, 0, 'Source must be disconnected when video is unmounted');
   });
 
-  test('FP-6.2: adds makeup gain node (+8 dB to +10 dB) on compressor wet path to eliminate normalizer volume drop', () => {
+  test('FP-6.2: adds makeup gain node (+3.0 dB to +4.5 dB) on compressor wet path to compensate soft compression without loud blast', () => {
     globalThis.AURA_DEFAULTS = { audioNormalizer: true };
     const video = new MockVideoElement();
     loadAudioProcessor();
@@ -350,10 +350,10 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
 
     const makeupGain = globalThis.window.CineGlowAudioGetMakeupGainNode();
     assert.ok(makeupGain, 'Makeup gain node must exist');
-    const expectedGain = Math.pow(10, 9.0 / 20);
+    const expectedGain = Math.pow(10, 3.5 / 20);
     assert.ok(Math.abs(makeupGain.gain.value - expectedGain) < 0.01, `Makeup gain should be ~${expectedGain}, got ${makeupGain.gain.value}`);
-    assert.ok(makeupGain.gain.value >= Math.pow(10, 8.0 / 20), 'Makeup gain must be at least +8 dB');
-    assert.ok(makeupGain.gain.value <= Math.pow(10, 10.0 / 20), 'Makeup gain must not exceed +10 dB');
+    assert.ok(makeupGain.gain.value >= Math.pow(10, 3.0 / 20), 'Makeup gain must be at least +3.0 dB');
+    assert.ok(makeupGain.gain.value <= Math.pow(10, 4.5 / 20), 'Makeup gain must not exceed +4.5 dB');
   });
 
   test('FP-6.3: teardownKillSwitch bypasses DSP without calling audioCtx.close(), connecting source to destination', () => {
@@ -414,10 +414,12 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
 
     selectVideo(video);
     setBassBoost(5);
+    const preComp = window.CineGlowAudioGetPreCompressorGainNode();
     assert.strictEqual(window.CineGlowAudioGetActiveSource(), source, 'Re-enabling must reuse the existing media source');
     assert.ok(!source.connections.includes(ctx.destination), 'Re-enabling must remove the direct bypass');
     assert.ok(source.connections.includes(ctx.gainNodes[0]), 'Re-enabling must reconnect the dry DSP input');
-    assert.ok(source.connections.includes(ctx.compressorNodes[0]), 'Re-enabling must reconnect the wet DSP input');
+    assert.ok(source.connections.includes(preComp), 'Re-enabling must reconnect the pre-compressor DSP input');
+    assert.ok(preComp.connections.includes(ctx.compressorNodes[0]), 'Pre-compressor gain must feed the wet compressor');
   });
 
   test('disabled DSP reconnects the correct existing source when returning to an earlier video', async () => {
@@ -516,5 +518,57 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(ctx.state, 'running', 'teardownKillSwitch must resume suspended AudioContext so bypassed native audio plays');
     assert.strictEqual(videoA._cineGlowResumeAttached, false, 'Previous video A must also be cleaned up on teardown');
     assert.strictEqual(videoB._cineGlowResumeAttached, false, 'Active video B must be cleaned up on teardown');
+  });
+
+  test('player volume compensation scales compressor input inversely and tracks volumechange without overriding slider', () => {
+    globalThis.AURA_DEFAULTS = { audioNormalizer: true };
+    const video = new MockVideoElement();
+    video.volume = 0.25;
+    video.muted = false;
+    loadAudioProcessor();
+
+    globalThis.window.CineGlowPlayer.video = video;
+    globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
+
+    const ctx = globalThis.window.CineGlowAudioCtx;
+    const preComp = globalThis.window.CineGlowAudioGetPreCompressorGainNode();
+    const compressedGain = ctx.gainNodes[1];
+
+    assert.ok(Math.abs(preComp.gain.value - 4.0) < 1e-6, `Expected 4.0 preGain at 25% volume, got ${preComp.gain.value}`);
+    assert.ok(Math.abs(compressedGain.gain.value - 0.25) < 1e-6, `Expected 0.25 wetGain at 25% volume, got ${compressedGain.gain.value}`);
+
+    video.volume = 0.5;
+    video.dispatchEvent(new CustomEvent('volumechange'));
+    assert.ok(Math.abs(preComp.gain.value - 2.0) < 1e-6, `Expected 2.0 preGain at 50% volume, got ${preComp.gain.value}`);
+    assert.ok(Math.abs(compressedGain.gain.value - 0.5) < 1e-6, `Expected 0.5 wetGain at 50% volume, got ${compressedGain.gain.value}`);
+
+    video.volume = 0.01;
+    video.dispatchEvent(new CustomEvent('volumechange'));
+    assert.ok(Math.abs(preComp.gain.value - 20.0) < 1e-6, `Expected capped 20.0 preGain at 1% volume, got ${preComp.gain.value}`);
+    assert.ok(Math.abs(compressedGain.gain.value - 0.05) < 1e-6, `Expected floor 0.05 wetGain at 1% volume, got ${compressedGain.gain.value}`);
+
+    video.volume = 0.8;
+    video.muted = true;
+    video.dispatchEvent(new CustomEvent('volumechange'));
+    assert.strictEqual(preComp.gain.value, 1, 'Muted video must reset preCompressorGain to unity');
+    assert.strictEqual(compressedGain.gain.value, 0, 'Muted video must zero compressedGain wet output');
+  });
+
+  test('disabling audioNormalizer with EQ active zeroes compressedGain and resets preCompressorGain to unity', () => {
+    globalThis.AURA_DEFAULTS = { audioNormalizer: false, bassBoost: 5 };
+    const video = new MockVideoElement();
+    video.volume = 0.25;
+    loadAudioProcessor();
+
+    globalThis.window.CineGlowPlayer.video = video;
+    globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
+
+    const ctx = globalThis.window.CineGlowAudioCtx;
+    const preComp = globalThis.window.CineGlowAudioGetPreCompressorGainNode();
+    const dryGain = ctx.gainNodes[0];
+    const compressedGain = ctx.gainNodes[1];
+    assert.strictEqual(preComp.gain.value, 1);
+    assert.strictEqual(dryGain.gain.value, 1);
+    assert.strictEqual(compressedGain.gain.value, 0);
   });
 });

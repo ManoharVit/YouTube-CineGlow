@@ -3,10 +3,10 @@
 **Release Version:** `3.0.0`  
 **Manifest Version:** `3` (Manifest V3 compliant)  
 **Package Archive:** [`YouTube-CineGlow-v3.0.0.zip`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/YouTube-CineGlow-v3.0.0.zip)  
-**Package Size:** `389.0 KB` (398,376 bytes)  
+**Package Size:** `389.6 KB` (398,937 bytes)  
 **File Count:** 53 entries (46 files, 7 directories)  
-**SHA-256 Checksum:** `61055275a13b5be2f6626ab688ba127fbb3d8d3a2cc8f6db70811a7b8b565f5f`  
-**Last Updated:** November 28, 2026  
+**SHA-256 Checksum:** `5318e34971c984cf179efb409b41b4334d285657644fb202e449edea127753dc`  
+**Last Updated:** November 29, 2026  
 
 ---
 
@@ -44,7 +44,7 @@ Customise YouTube viewing with ambient lighting and related playback, audio, dis
 Version 3.0.0:
 • ScreenX Mode (Default ON) & Dark Cinema Watch Theme: 4-sided frame edge extrusion (640×360 canvas, calibrated 16px blur, outermost perimeter sampling, multi-stop radial mask) paired with readable translucent controls even on YouTube Light Theme.
 • Live-Tinted Popup & Offline Fonts: Unified Glow | Video | Audio | Tools tab interface using bundled offline .woff2 fonts (Bricolage Grotesque & Noto Emoji) and a willReadFrequently offscreen edge color sampler.
-• Volume Normalizer Default ON & Audio/Speed Hardening: Smooth dynamics normalization enabled out of the box with lazy AudioContext initialization, +9 dB makeup gain, double-click 1.0x speed reset, and SPA/ad speed persistence.
+• Opt-In Volume Normalizer & Audio/Speed Hardening: Opt-in (false default) player-volume-compensated dynamics normalizer (-18 dB / 4:1 / +3.5 dB makeup) with lazy AudioContext initialization, double-click 1.0x speed reset, and SPA/ad speed persistence.
 • SponsorBlock & Chapter Skipping (Default ON) + Opt-In Hide AI Videos: Client-side sponsor/promo skipping alongside opt-in hiding of YouTube-disclosed synthetic content across Home/Search/Shorts feeds and Watch pages.
 • Video Tab Organization & Opt-In Lock Video Quality: Framing & Focus, Picture Filters, Playback & Quality (opt-in Lock Video Quality default OFF + Resolution), and Codec Blockers.
 • End Screens, Shorts, Auto-Crop, A-B Looper & MV3 Hardening: Info-card teaser suppression (.ytp-cards-teaser / .ytp-cards-button), MutationObserver-backed Shorts filtering, overlay-tolerant Auto-Crop Black Bars, centralized MV3 message authorization, and AbortSignal-aware network backoff.
@@ -81,7 +81,7 @@ Version 3.0.0:
 | **Screenshot 5: 4K Snap, SponsorBlock & Ultrawide** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_5_frame_snap.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/screenshot_5_frame_snap.png) (1.09 MB PNG / 381 KB JPG) |
 | **Screenshot 6: ScreenX 4-Sided Glow** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_6_screenx_glow.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/screenshot_6_screenx_glow.png) (1003 KB PNG / 307 KB JPG) |
 | **Alternate: Crop Black Bars** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_autocrop_blackbars.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/screenshot_autocrop_blackbars.png) (1.20 MB PNG / 184 KB JPG) |
-| **Demonstration Video** | 1920 × 1080 px (MP4, 96s, 4.59 Mbps) | < 100 MB | [`store_assets/YouTube_CineGlow_Pro_Demo.mp4`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/YouTube_CineGlow_Pro_Demo.mp4) (52.53 MB) |
+| **Demonstration Video** | 1920 × 1080 px (MP4, 96s, 4.59 Mbps) | < 100 MB | [`store_assets/YouTube_CineGlow_Pro_Demo.mp4`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/YouTube_CineGlow_Pro_Demo.mp4) (52.51 MB) |
 
 ---
 

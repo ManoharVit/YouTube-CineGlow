@@ -52,7 +52,7 @@ SCENE_SCRIPTS = [
     ),
     (
         'scene_3',
-        'Built-in Web Audio processing clears up uneven mixes right in Chrome. Volume Normalization starts enabled by default, paired with a five-band equalizer from sixty hertz to twelve kilohertz and a safe three hundred percent boost.',
+        'Built-in Web Audio processing cleans up uneven mixes right in Chrome. Turn on Volume Normalization for smooth leveling that tracks your volume bar, paired with a five-band equalizer and a three hundred percent boost.',
         32400  # Delay: 32.4s into Scene 3 (32.0s - 48.0s)
     ),
     (

@@ -480,13 +480,13 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <h2>3.2 Audio processing</h2>
 <p><code>content/audio-processor.js</code> connects the video&#39;s audio to a Web Audio graph:</p>
 <pre><code class="language-text">Video source
-  +-- Dry gain ---------------------+
-  +-- Compressor --&gt; Compressed gain+
-                                    |
-                                    v
+  +-- Dry gain ----------------------------------------------+
+  +-- Pre-comp gain --&gt; Compressor (+3.5 dB) --&gt; Wet gain ---+
+                                                             |
+                                                             v
   Bass --&gt; Vocal --&gt; Five-band EQ --&gt; Volume --&gt; Limiter --&gt; Analyser --&gt; Speakers
 </code></pre>
-<p>The <strong>Audio Normaliser</strong> switches between the dry path and the compressed path using a short gain crossfade. The compressor has a -24 dB threshold, 30 dB knee, 12:1 ratio, 3 ms attack, and 250 ms release. Switching it on changes the audio dynamics. There is no per-video loudness measurement.</p>
+<p>The <strong>Audio Normaliser</strong> (opt-in, off by default) switches between the dry path and the compressed path using a short gain crossfade. The compressor has a -18 dB threshold, 24 dB knee, 4:1 ratio, 5 ms attack, and 250 ms release with +3.5 dB of makeup gain, while pre-compressor and wet gain stages track <code>video.volume</code> so YouTube&#39;s volume slider continues to scale loudness normally. Switching it on changes the audio dynamics. There is no per-video loudness measurement.</p>
 <p>The bass filter is an 80 Hz low shelf with 0 to 15 dB gain. The vocal filter is a peaking filter at 2.5 kHz with Q 1.2 and 0 to 12 dB gain. The five EQ bands are 60 Hz, 250 Hz, 1 kHz, 4 kHz, and 12 kHz, each adjustable by ±12 dB. The outer EQ bands use shelf filters; the three middle bands use peaking filters.</p>
 <p>Volume gain ranges from 100% to 300%. A limiter follows it, configured with a -1 dB threshold, zero knee, 20:1 ratio, 1 ms attack, and 50 ms release. The analyser then supplies frequency data to the glow feature. The browser&#39;s audio nodes perform the signal processing; JavaScript updates the parameters.</p>
 <p>The popup provides Flat, Bass, Vocal, Rock, Pop, and EDM presets. EDM is stored as <code>electro</code>; manual EQ changes use <code>custom</code>.</p>
@@ -706,8 +706,8 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <tr>
 <td><code>audioNormalizer</code></td>
 <td>boolean</td>
-<td><code>true</code></td>
-<td>Volume Normalizer compressed audio path.</td>
+<td><code>false</code></td>
+<td>Volume Normalizer opt-in compressed audio path (with player volume tracking).</td>
 </tr>
 <tr>
 <td><code>audioBoost</code></td>
@@ -893,7 +893,7 @@ Other content scripts: settings, rendering, and controls in an isolated context
   node --check &quot;$file&quot; || exit
 done
 </code></pre>
-<p>Run the full QA suite with <code>npm run lint</code>, <code>npm test</code> (<code>493</code> tests across <code>91</code> suites), <code>npm run eval:hide-ai</code>, <code>npm run check:size</code>, and <code>npm run test:e2e</code> (Chromium MV3 E2E smoke test using Puppeteer against the local YouTube SPA fixture).</p>
+<p>Run the full QA suite with <code>npm run lint</code>, <code>npm test</code> (<code>495</code> tests across <code>91</code> suites), <code>npm run eval:hide-ai</code>, <code>npm run check:size</code>, and <code>npm run test:e2e</code> (Chromium MV3 E2E smoke test using Puppeteer against the local YouTube SPA fixture).</p>
 <h2>6.2 Test files</h2>
 <table>
 <thead>

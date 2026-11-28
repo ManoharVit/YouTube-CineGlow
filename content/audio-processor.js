@@ -19,6 +19,7 @@
   let source = null;
   let sourceUsesDsp = false;
   let normalizerGain = null;
+  let preCompressorGain = null;
   let compressor = null;
   let makeupGainNode = null;
   let compressedGain = null;
@@ -113,9 +114,12 @@
   function ensureResumeListenersForVideo(video) {
     if (!video || attachedResumeVideos.has(video) || typeof video.addEventListener !== 'function') return;
     if (!onVideoPlaybackResume) {
-      onVideoPlaybackResume = () => {
+      onVideoPlaybackResume = (ev) => {
         if (audioCtx && audioCtx.state === 'suspended') {
           Promise.resolve(audioCtx.resume()).catch(() => {});
+        }
+        if (ev && ev.type === 'volumechange' && !isKilled && settings.audioNormalizer) {
+          updateAudioParams();
         }
       };
     }
@@ -259,16 +263,16 @@
           } catch (_) {}
         }
 
-        // 1. Normalizer (Compressor + Dry/Wet Crossfader)
+        // 1. Normalizer (Volume-compensated Compressor + Makeup Gain + Dry/Wet Crossfader)
         compressor = audioCtx.createDynamicsCompressor();
-        compressor.threshold.value = -24;
-        compressor.knee.value = 30;
-        compressor.ratio.value = 12;
-        compressor.attack.value = 0.003;
+        compressor.threshold.value = -18;
+        compressor.knee.value = 24;
+        compressor.ratio.value = 4;
+        compressor.attack.value = 0.005;
         compressor.release.value = 0.25;
 
         normalizerGain = audioCtx.createGain(); // Dry path (when normalizer is OFF)
-        compressedGain = audioCtx.createGain(); // Wet path (when normalizer is ON)
+        compressedGain = audioCtx.createGain(); // Wet path (when normalizer is ON, scaled by player volume)
 
         // 2. Dedicated Bass Booster (80 Hz Low-Shelf)
         bassFilter = audioCtx.createBiquadFilter();
@@ -316,9 +320,13 @@
         gainNode = audioCtx.createGain();
         gainNode.gain.value = computeEffectiveGain();
 
-        // 5b. Makeup Gain Node on Compressor Wet Path (+9 dB = 2.818x linear) (FP-6.2)
+        // 5b. Gentle Makeup Gain Node on Compressor Wet Path (+3.5 dB = ~1.496x linear)
         makeupGainNode = audioCtx.createGain();
-        makeupGainNode.gain.value = Math.pow(10, 9.0 / 20);
+        makeupGainNode.gain.value = Math.pow(10, 3.5 / 20);
+
+        // 5c. Pre-compressor volume compensation (created after existing gainNodes[0..3] to keep indices stable)
+        preCompressorGain = audioCtx.createGain();
+        preCompressorGain.gain.value = 1;
 
         // 6. Safety Brickwall Limiter (prevents digital clipping on heavy bass/volume boost)
         limiterNode = audioCtx.createDynamicsCompressor();
@@ -341,6 +349,7 @@
         window.CineGlowAudioOutputNode = limiterNode;
 
         // --- Wire Node Connections ---
+        preCompressorGain.connect(compressor);
         compressor.connect(makeupGainNode);
         makeupGainNode.connect(compressedGain);
 
@@ -396,7 +405,7 @@
       if (dspActive || force) {
         disconnectRecordingTapsFrom(videoSource);
         videoSource.connect(normalizerGain);
-        videoSource.connect(compressor);
+        videoSource.connect(preCompressorGain);
         connectRecordingTaps(limiterNode);
         sourceUsesDsp = true;
       } else {
@@ -436,16 +445,32 @@
     return Math.max(-12, Math.min(12, n));
   }
 
+  function computeCompressorVolumeComp(video) {
+    const rawVol = (video && typeof video.volume === 'number' && Number.isFinite(video.volume))
+      ? Math.max(0, Math.min(1, video.volume))
+      : 1;
+    if ((video && video.muted) || rawVol <= 0.001) {
+      return { preGain: 1, wetScale: 0 };
+    }
+    // Undo player volume before compressor so threshold behaves consistently, then restore exact slider scaling downstream.
+    const compScale = Math.max(0.05, rawVol);
+    return { preGain: 1 / compScale, wetScale: compScale };
+  }
+
   function updateAudioParams() {
     if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled)) return;
     if (!audioCtx) return;
     const t = audioCtx.currentTime;
 
-    // 1. Normalizer Crossfade
+    // 1. Normalizer Crossfade + Player Volume Compensation
     if (normalizerGain && compressedGain) {
       const normOn = !!settings.audioNormalizer;
+      const { preGain, wetScale } = computeCompressorVolumeComp(currentVideo);
       normalizerGain.gain.setTargetAtTime(normOn ? 0 : 1, t, 0.02);
-      compressedGain.gain.setTargetAtTime(normOn ? 1 : 0, t, 0.02);
+      compressedGain.gain.setTargetAtTime(normOn ? wetScale : 0, t, 0.02);
+      if (preCompressorGain) {
+        preCompressorGain.gain.setTargetAtTime(normOn ? preGain : 1, t, 0.02);
+      }
     }
 
     // 2. Extra Volume Boost (relying on limiterNode for clipping prevention)
@@ -513,6 +538,9 @@
     if (compressedGain && compressedGain.gain) {
       try { compressedGain.gain.value = 0; } catch (_) {}
     }
+    if (preCompressorGain && preCompressorGain.gain) {
+      try { preCompressorGain.gain.value = 1; } catch (_) {}
+    }
     if (normalizerGain && normalizerGain.gain) {
       try { normalizerGain.gain.value = 1; } catch (_) {}
     }
@@ -528,6 +556,7 @@
       window.CineGlowAudioGainNode = null;
       window.CineGlowAudioOutputNode = null;
       window.CineGlowAudioRegisterTap = null;
+      window.CineGlowAudioGetPreCompressorGainNode = null;
     }
 
     // 3. Detach storage listener
@@ -622,6 +651,7 @@
   window.CineGlowAudioTeardown = teardownKillSwitch;
   window.CineGlowAudioIsDspEnabled = isDspEnabled;
   window.CineGlowAudioGetMakeupGainNode = () => makeupGainNode;
+  window.CineGlowAudioGetPreCompressorGainNode = () => preCompressorGain;
 
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('unhandledrejection', (event) => {

@@ -57,7 +57,7 @@ describe('Settings Schema & Configuration Integrity', () => {
     assert.strictEqual(d.screenXMode, true);
 
     // Audio properties
-    assert.strictEqual(d.audioNormalizer, true);
+    assert.strictEqual(d.audioNormalizer, false);
     assert.strictEqual(d.audioBoost, 100);
     assert.strictEqual(d.bassBoost, 0);
     assert.strictEqual(d.vocalBoost, 0);

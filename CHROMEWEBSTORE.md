@@ -17,7 +17,7 @@ Turn your YouTube sessions into a comfortable, theater-like experience.
 
 CineGlow wraps your video player in a soft, responsive ambient glow that matches the colors on screen in real time — using 4-sided **ScreenX Mode** (default ON) or classic customizable edge lighting. It softens the harsh contrast between your bright monitor and a dark room, cutting down on eye fatigue while making movies, music videos, and gaming streams feel more immersive.
 
-Beyond lighting, CineGlow brings together the everyday controls you usually have to hunt down in separate extensions: a Volume Normalizer (default ON) that prevents sudden loudness jumps, a 5-band graphic equalizer, an A-B Section Looper, SponsorBlock & chapter skipping, a clean floating speed dial, one-click frame snapshots, and distraction-free theater & Lights Out modes.
+Beyond lighting, CineGlow brings together the everyday controls you usually have to hunt down in separate extensions: an optional Volume Normalizer that prevents sudden loudness jumps while respecting your YouTube volume bar, a 5-band graphic equalizer, an A-B Section Looper, SponsorBlock & chapter skipping, a clean floating speed dial, one-click frame snapshots, and distraction-free theater & Lights Out modes.
 
 ---
 
@@ -31,7 +31,7 @@ AMBIENT LIGHTING THAT FITS YOUR ROOM
 
 SOUND CONTROLS THAT ACTUALLY WORK
 
-• Volume Normalizer (Default ON): Smoothly evens out quiet dialogue and loud explosions or effects.  
+• Volume Normalizer (Opt-In): Smoothly evens out quiet dialogue and loud effects while tracking YouTube's volume bar.  
 • Volume Boost: Safely amplify quiet speakers up to 300% with peak-limiting protection.  
 • Bass & Vocal Boosters: Add warmth with an 80 Hz low-shelf bass boost or lift speech clarity around 2.5 kHz.  
 • 5-Band Graphic Equalizer: Fine-tune 60 Hz, 250 Hz, 1 kHz, 4 kHz, and 12 kHz (±12 dB), or pick curated presets (Flat, Bass, Vocal, Rock, Pop, EDM).
@@ -141,7 +141,7 @@ The project's data-use declarations are:
 
 | Version | Date | Changes | Listing status |
 |---|---|---|---|
-| 3.0.0 | 2026-11-28 | Major feature & hardening release: ScreenX Mode (default ON), Dark Cinema styling, live-tinted popup (`Glow \| Video \| Audio \| Tools`) with offline fonts, Volume Normalizer default ON, SponsorBlock + chapter skipping, A-B Looper HUD, Lights Out 95%, Hide End Screens info-card teasers, opt-in Lock Video Quality (default OFF), opt-in Hide AI Videos (`Testing Phase`), MV3 hardening, refreshed CWS screenshots & 1080p demo video, and 493 tests across 91 suites + eval & Chromium E2E gates | Published / Assets Refreshed |
+| 3.0.0 | 2026-11-28 | Major feature & hardening release: ScreenX Mode (default ON), Dark Cinema styling, live-tinted popup (`Glow \| Video \| Audio \| Tools`) with offline fonts, opt-in Volume Normalizer (`audioNormalizer: false` default) with player volume tracking, SponsorBlock + chapter skipping, A-B Looper HUD, Lights Out 95%, Hide End Screens info-card teasers, opt-in Lock Video Quality (default OFF), opt-in Hide AI Videos (`Testing Phase`), MV3 hardening, refreshed CWS screenshots & 1080p demo video, and 495 tests across 91 suites + eval & Chromium E2E gates | Published / Assets Refreshed |
 | 2.4.0 | 2026-11-12 | Added interactive A-B Section Looper, Lights Out focus dimmer (`Shift+D`), recording `AUDIO`/`NO AUDIO` badge, Theater hover-reveal masthead, Brave-grade AdBlock overhaul, CSP-safe black-bar scanner, and local Chrome test launcher | Archived |
 | 2.3.0 | 2026-11-11 | Chrome Web Store compliance patch: trademark name alignment to "CineGlow Pro for YouTube", dead downloader code and permissions purged, mute state preservation and replacement element tracking fixes, audio dynamic headroom scaling, and 550ms sync storage throttle | Archived |
 | 2.2.0 | 2026-10-20 | Redesigned the settings popup with a quiet card layout; added one-click tab reload button; improved black bar auto-crop; refreshed store screenshots; and added narrated 1080p demo walkthrough | Archived |

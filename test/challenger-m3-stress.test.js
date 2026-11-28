@@ -302,7 +302,7 @@ describe('Milestone M3 Empirical Challenger & Adversarial Stress Suite', () => {
         }
       }
 
-      assert.strictEqual(activeContexts.length, 25, 'All 25 tabs must instantiate an AudioContext under default audioNormalizer: true');
+      assert.strictEqual(activeContexts.length, 25, 'All 25 tabs must instantiate an AudioContext under default audioReactive: true');
 
       // Dispatch emergency kill switch event to all tabs
       for (const item of activeContexts) {

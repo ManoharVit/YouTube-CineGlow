@@ -6,7 +6,7 @@ CineGlow adds soft reactive lighting around the YouTube player using colours sam
 
 **[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/kfpebocfocjcmkgbgohobgailefaiogj?utm_source=item-share-cb)**
 
-There are playback tools too: a 5-band equaliser, Volume Normalizer (default ON), volume/bass/vocal boost, a speed menu, A-B section looper, Stats HUD, screenshots, video recording, ad/sponsor skipping, and clean theatre/focus layouts. Most controls live in the live-tinted popup; the floating player toolbar puts watching actions within reach.
+There are playback tools too: a 5-band equaliser, opt-in Volume Normalizer, volume/bass/vocal boost, a speed menu, A-B section looper, Stats HUD, screenshots, video recording, ad/sponsor skipping, and clean theatre/focus layouts. Most controls live in the live-tinted popup; the floating player toolbar puts watching actions within reach.
 
 ## See it in use
 
@@ -31,12 +31,12 @@ Everything shipped after tag `v2.4.0` (`2026-11-12`) is part of **3.0.0**:
 
 - **ScreenX Mode (default ON) & Dark Cinema theme:** 4-sided frame edge extrusion (`640×360` canvas, calibrated `16px` blur, outermost perimeter band sampling, and multi-stop radial mask) paired with automatic watch-page Dark Cinema styling and readable translucent header/filter chips, playlist panels, and owner/action controls even on YouTube Light Theme.
 - **Live-tinted `Glow | Video | Audio | Tools` popup & offline UI fonts:** Unified ambient top strip with sticky underline tabs, neutral monochrome fallback when idle, live 4-edge frame color tinting across controls and `Active Edges` via a `willReadFrequently` offscreen sampler, bundled offline `.woff2` fonts (`Bricolage Grotesque` & `Noto Emoji` in `icons/fonts/`, plus `Noto Emoji` on YouTube overlays), updated `tablist`/`tabpanel` semantics, numeric control inputs, inline A-B Looper shortcut guide, and unified CSS design tokens.
-- **Volume Normalizer (`audioNormalizer`) on by default & audio/speed updates:** Evens out quiet dialogue and loud effects right after install, alongside lazy `AudioContext` DSP initialization (preserving multi-channel audio when idle), `+9 dB` compressor makeup gain, DSP-bypass kill-switch, and speed-button event isolation, double-click/badge `1.0×` reset, and SPA navigation/ad-transition rate persistence.
+- **Opt-In Volume Normalizer (`audioNormalizer: false` default) & audio/speed updates:** Configured gentler dynamics compression (`-18 dB` threshold, `24 dB` knee, `4:1` ratio, `5 ms` attack, `+3.5 dB` makeup gain) with pre/post `video.volume` compensation and `volumechange` tracking so YouTube's volume bar scales smoothly when enabled, alongside lazy `AudioContext` DSP initialization (preserving multi-channel audio when idle), DSP-bypass kill-switch, speed-button event isolation, double-click/badge `1.0×` reset, and SPA navigation/ad-transition rate persistence.
 - **SponsorBlock & chapter skipping (`sponsorBlockEnabled`, default ON):** Auto-skips or fast-forwards (`16×`) sponsored, self-promo, and interaction segments (with native YouTube chapter fallback), timeline markers, and one-click Undo.
 - **Opt-in `Hide AI Videos` (`hideAiVideos`, off by default):** Filters feed and sidebar cards via YouTube's official synthetic/altered-content badges and MAIN-world Polymer `.data` / `ytInitialData` disclosures (sparing normal video titles) and pauses disclosed watch-page videos with **Skip to Next** and **Watch Anyway** controls (`content/hide-ai.js`, `content/main-world.js`).
 - **End Screens, Shorts, Dislikes & AdBlock refinements:** **Hide End Screens** (`hideEndCards`, default ON) now also suppresses `.ytp-cards-teaser` and `.ytp-cards-button` overlays inside the player while AdBlock leaves creator info cards intact when end-screen hiding is off and removes anti-adblock enforcement backdrop scrims; **Hide Shorts** (`content/hide-shorts.js`) adds a `MutationObserver`-backed DOM fallback that un-hides recycled regular cards and scopes click interception to exact `/shorts` routes; **Return Dislikes** (`content/return-dislikes.js`) keys counts to the active video ID across recycled Shorts slide nodes.
 - **Overlay-tolerant `Auto-Crop Black Bars`, A-B Looper & Lights Out refinements:** Crops via `clipPath` inset, tolerates corner watermarks and bottom subtitles inside black bars, prevents 4-edge miniature crops, releases within 2 frames when active content returns, locks unfocused secondary-monitor playback in ~6s, and hardens stalled load / `canplay` autoplay recovery while keeping `Fill Ultrawide Screen` (`scale(1.34)`) and fullscreen rendering unclipped; A-B Looper adds a precision loop boundary timer, `"Set Point A first ([)"` toast, and Shadow DOM `pointer-events: none` host scoping; Lights Out raises default dimming to `95%` with zero-opacity click-through protection.
-- **Core reliability, MV3 hardening & expanded test suite:** `manifest.json` `exclude_matches` for `studio`/`accounts`/`consent` YouTube subdomains and updated host permissions (`sponsor.ajay.app`, `storage.googleapis.com`), Shadow DOM stats HUD styling (`stats-overlay.js`), centralized MV3 message authorization (`authorizeApiMessage`), annotation video ID format validation, serialized annotation LRU cache eviction, `AbortSignal`-aware network backoff (`shared/network-backoff.js`), URL-parsed `fetch` interception, `WeakSet` cycle guards, identity-checked `main-world.js` teardown, on-demand `captureStream(0)` recording, hardened helper scripts, and `493` automated tests across `91` suites (`npm test`).
+- **Core reliability, MV3 hardening & expanded test suite:** `manifest.json` `exclude_matches` for `studio`/`accounts`/`consent` YouTube subdomains and updated host permissions (`sponsor.ajay.app`, `storage.googleapis.com`), Shadow DOM stats HUD styling (`stats-overlay.js`), centralized MV3 message authorization (`authorizeApiMessage`), annotation video ID format validation, serialized annotation LRU cache eviction, `AbortSignal`-aware network backoff (`shared/network-backoff.js`), URL-parsed `fetch` interception, `WeakSet` cycle guards, identity-checked `main-world.js` teardown, on-demand `captureStream(0)` recording, hardened helper scripts, and `495` automated tests across `91` suites (`npm test`).
 
 ## What's new in version 2.4.0
 
@@ -86,7 +86,7 @@ Cropping and zooming can cut off part of the image. Turn them off when you want 
 
 The audio controls work through the browser's Web Audio API:
 
-- **Volume Normalizer** (default ON) uses compression to reduce the difference between quieter and louder passages. It changes audio dynamics; it is not a fixed-gain loudness match between videos.
+- **Volume Normalizer** (opt-in, off by default) uses soft dynamics compression (`-18 dB`, `4:1`, `+3.5 dB` makeup gain) with player-volume tracking to smooth loud/quiet passages while keeping YouTube's volume bar responsive. It changes audio dynamics; it is not a fixed-gain loudness match between videos.
 - **Volume Boost** goes from `100%` to `300%` of the normal level.
 - **Bass Boost** adds up to `15 dB` through an `80 Hz` low-shelf filter.
 - **Vocal Clarity** adds up to `12 dB` around `2.5 kHz`.
@@ -147,7 +147,7 @@ The manifest declares Chrome 111 as the minimum version. Individual media and re
 ## Verify & package
 
 - Run static lint & MV3 safety checks: `npm run lint`
-- Run the automated test suite (`493` tests across `91` suites): `npm test`
+- Run the automated test suite (`495` tests across `91` suites): `npm test`
 - Run the Hide AI detector evaluation gate (`21` cases): `npm run eval:hide-ai`
 - Verify unpacked and release zip size budgets: `npm run check:size`
 - Run the real-Chromium MV3 E2E smoke test on the local SPA fixture: `npm run test:e2e`

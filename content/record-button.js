@@ -867,7 +867,7 @@
       return null;
     };
 
-    // When Web Audio owns <video> (default audioNormalizer: true), captureStream() yields a silent audio track; tap Web Audio output first
+    // When Web Audio owns <video> (e.g. when DSP or audio-reactive glow is active), captureStream() yields a silent audio track; tap Web Audio output first
     const hasWebAudioSource = Boolean(
       typeof window.CineGlowAudioGetVideoSource === 'function'
         ? window.CineGlowAudioGetVideoSource(video)

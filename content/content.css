@@ -289,16 +289,18 @@ html.aura-active.aura-watch-page[dark]:not([dark="false"]) #below #description,
 html.aura-active.aura-watch-page[dark]:not([dark="false"]) #secondary #video-title,
 html.aura-active.aura-watch-page[dark]:not([dark="false"]) #secondary #byline-container,
 html.aura-active.aura-watch-page[dark]:not([dark="false"]) #secondary #metadata-line,
-html.aura-active.aura-watch-page[dark]:not([dark="false"]) #secondary .yt-core-attributed-string {
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.82);
+html.aura-active.aura-watch-page[dark]:not([dark="false"]) #secondary .yt-core-attributed-string,
+html.aura-active.aura-watch-page[dark]:not([dark="false"]) #secondary yt-lockup-view-model h3,
+html.aura-active.aura-watch-page[dark]:not([dark="false"]) #secondary yt-lockup-view-model .yt-lockup-metadata-view-model__title,
+html.aura-active.aura-watch-page[dark]:not([dark="false"]) #secondary yt-lockup-view-model .yt-content-metadata-view-model__metadata-text {
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.88);
 }
 
+/* Keep right sidebar #secondary-inner 100% transparent so thumbnails sit directly over ScreenX glow */
 html.aura-active.aura-watch-page.aura-screenx-mode[dark]:not([dark="false"]) #secondary-inner {
-  background: rgba(15, 15, 15, 0.42) !important;
-  background-color: rgba(15, 15, 15, 0.42) !important;
-  border-radius: 12px !important;
-  padding: 8px !important;
-  box-sizing: border-box !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
 }
 
 html.aura-active[dark]:not([dark="false"]) ytd-watch-metadata #description,

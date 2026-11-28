@@ -403,7 +403,11 @@ describe('Aura Black Bar Detection & Auto-Crop (FP-5.1, FP-5.2, FP-5.3)', () => 
       assert.strictEqual(globalThis.window.CineGlowGlowCrop, null);
 
       const css = fs.readFileSync(path.join(__dirname, '../content/content.css'), 'utf8');
-      assert.ok(css.includes('.aura-screenx-mode[dark]:not([dark="false"]) #secondary-inner'), 'ScreenX #secondary scrim must exist for contrast');
+      assert.ok(
+        css.includes('.aura-screenx-mode[dark]:not([dark="false"]) #secondary-inner {\n  background: transparent !important;'),
+        'ScreenX #secondary-inner must remain transparent (0% dark box layer between thumbnails and glow)'
+      );
+      assert.ok(css.includes('text-shadow: 0 1px 4px rgba(0, 0, 0, 0.88)'), 'Sidebar text shadow must preserve contrast over transparent glow');
       assert.ok(css.includes('--yt-spec-badge-chip-background: rgba(0, 0, 0, 0.06)'), 'Light theme must keep badge chip contrast variable');
     });
   });
