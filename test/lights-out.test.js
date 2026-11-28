@@ -157,4 +157,36 @@ describe('Cinema Lights Out & Ambient Focus Dimmer', () => {
     lo.toggle();
     assert.strictEqual(globalThis.document.documentElement.classList.contains('aura-lights-out'), false);
   });
+
+  test('Batch 3: aura-lights-out-zero toggles at 100% dimming, focusin reveals outside player, and clears var when off', () => {
+    const lo = loadLightsOutScript();
+    const video = globalThis.window.CineGlowPlayer.video;
+
+    lo.toggle();
+    video.paused = false;
+    video.dispatchEvent(new Event('play'));
+
+    lo.setOpacity(100);
+    assert.strictEqual(globalThis.document.documentElement.classList.contains('aura-lights-out-zero'), true);
+
+    lo.setOpacity(85);
+    assert.strictEqual(globalThis.document.documentElement.classList.contains('aura-lights-out-zero'), false);
+
+    lo.setOpacity(100);
+    assert.strictEqual(globalThis.document.documentElement.classList.contains('aura-lights-out-zero'), true);
+
+    // Tabbing/focusing an element outside #movie_player reveals UI
+    const searchInput = new MockElement('input', { id: 'search' });
+    const focusEvt = new Event('focusin', { bubbles: true });
+    Object.defineProperty(focusEvt, 'target', { value: searchInput });
+    globalThis.window.dispatchEvent(focusEvt);
+
+    assert.strictEqual(lo.getState().isHoverRevealed, true);
+    assert.strictEqual(globalThis.document.documentElement.classList.contains('aura-lights-out-active'), false);
+    assert.strictEqual(globalThis.document.documentElement.classList.contains('aura-lights-out-zero'), false);
+
+    // Turning off removes --cineglow-dim-opacity
+    lo.toggle();
+    assert.strictEqual(globalThis.document.documentElement.style.getPropertyValue('--cineglow-dim-opacity'), '');
+  });
 });

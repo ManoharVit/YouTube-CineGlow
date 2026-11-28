@@ -462,4 +462,59 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.ok(sourceB.connections.length > 0);
   });
 
+  test('audioNormalizer: false + audioReactive: true preserves analyser bypass without compressor routing', () => {
+    globalThis.AURA_DEFAULTS = { audioNormalizer: false, audioReactive: true };
+    const video = new MockVideoElement();
+    loadAudioProcessor();
+
+    globalThis.window.CineGlowPlayer.isWatchPage = true;
+    globalThis.window.CineGlowPlayer.video = video;
+    globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
+
+    const ctx = globalThis.window.CineGlowAudioCtx;
+    const source = globalThis.window.CineGlowAudioGetActiveSource();
+    const analyser = globalThis.window.CineGlowAudioAnalyser;
+    assert.ok(ctx && source && analyser, 'AudioContext, source, and analyser must exist when audioReactive is active');
+    assert.ok(source.connections.includes(ctx.destination), 'Bypassed audio-reactive graph must route directly to destination');
+    assert.ok(source.connections.includes(analyser), 'Bypassed audio-reactive graph must feed analyser');
+    assert.strictEqual(source.connections.includes(ctx.compressorNodes[0]), false, 'Must skip compressor node when DSP effects are off');
+  });
+
+  test('skips createMediaElementSource for DRM-protected mediaKeys and non-watch pages', () => {
+    globalThis.AURA_DEFAULTS = { audioNormalizer: true };
+    const drmVideo = new MockVideoElement();
+    drmVideo.mediaKeys = { keySystem: 'com.widevine.alpha' };
+    loadAudioProcessor();
+
+    globalThis.window.CineGlowPlayer.isWatchPage = false;
+    const previewVideo = new MockVideoElement();
+    globalThis.window.CineGlowPlayer.video = previewVideo;
+    globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
+    assert.strictEqual(globalThis.window.CineGlowAudioGetVideoSource(previewVideo), undefined, 'Must not attach to non-watch preview video');
+
+    globalThis.window.CineGlowPlayer.isWatchPage = true;
+    globalThis.window.CineGlowPlayer.video = drmVideo;
+    globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
+    assert.strictEqual(globalThis.window.CineGlowAudioGetVideoSource(drmVideo), undefined, 'Must not attach Web Audio source to DRM video');
+  });
+
+  test('teardownKillSwitch resumes suspended AudioContext and detaches listeners from all attached videos', () => {
+    globalThis.AURA_DEFAULTS = { audioNormalizer: true };
+    const videoA = new MockVideoElement();
+    const videoB = new MockVideoElement();
+    loadAudioProcessor();
+
+    globalThis.window.CineGlowPlayer.video = videoA;
+    globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
+    globalThis.window.CineGlowPlayer.video = videoB;
+    globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
+
+    const ctx = globalThis.window.CineGlowAudioCtx;
+    ctx.state = 'suspended';
+
+    globalThis.window.CineGlowAudioTeardown();
+    assert.strictEqual(ctx.state, 'running', 'teardownKillSwitch must resume suspended AudioContext so bypassed native audio plays');
+    assert.strictEqual(videoA._cineGlowResumeAttached, false, 'Previous video A must also be cleaned up on teardown');
+    assert.strictEqual(videoB._cineGlowResumeAttached, false, 'Active video B must be cleaned up on teardown');
+  });
 });

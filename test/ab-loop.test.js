@@ -309,4 +309,37 @@ describe('Interactive A-B Section Looper', () => {
     const toastEl = host?.shadowRoot ? host.shadowRoot.children.find(c => c.id === 'abToast') : host?.children?.find(c => c.id === 'abToast');
     assert.ok(toastEl && toastEl.textContent.includes('[ Set A'), 'Helper toast must appear when enabled');
   });
+
+  test('Batch 2: AltGr/Option shortcuts work, Escape clears outside player, non-watch routes blocked, and ad ending ignored', () => {
+    const ab = loadABLoopScript();
+    const video = globalThis.window.CineGlowPlayer.video;
+    ab.setSettings({ abLoopEnabled: true });
+
+    // Non-watch route must ignore loop shortcuts
+    globalThis.window.CineGlowPlayer.isWatchPage = false;
+    video.currentTime = 12;
+    globalThis.window.dispatchEvent(Object.assign(new Event('keydown'), { key: '[' }));
+    assert.strictEqual(ab.getState().pointA, null, 'Loop shortcut must be ignored off Watch page');
+
+    // Back on Watch page: Windows/Linux AltGr (ctrlKey + altKey) MUST work
+    globalThis.window.CineGlowPlayer.isWatchPage = true;
+    globalThis.window.dispatchEvent(Object.assign(new Event('keydown'), { key: '[', ctrlKey: true, altKey: true }));
+    assert.strictEqual(ab.getState().pointA, 12, 'AltGr + [ must set Point A');
+
+    video.currentTime = 99.9;
+    ab.setPointB(100);
+    // Ended while ad is showing must NOT restart loop
+    globalThis.window.CineGlowPlayer.isAdShowing = true;
+    video.paused = true;
+    video.currentTime = 100;
+    video.dispatchEvent(new Event('ended'));
+    assert.strictEqual(ab.getState().loopCount, 0, 'ended during ad must not trigger A-B loop jump');
+
+    // Escape clears even when event target is outside #movie_player as long as no menu is open
+    const outsideTarget = new MockElement('div', { id: 'below' });
+    const escEvent = Object.assign(new Event('keydown'), { key: 'Escape' });
+    Object.defineProperty(escEvent, 'target', { value: outsideTarget });
+    globalThis.window.dispatchEvent(escEvent);
+    assert.strictEqual(ab.getState().pointA, null, 'Escape must clear active loop points even outside #movie_player');
+  });
 });

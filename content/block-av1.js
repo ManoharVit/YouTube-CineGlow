@@ -7,7 +7,7 @@
     const predicates = new Map();
     let isKilled = false;
 
-    const origCanPlayType = HTMLMediaElement.prototype.canPlayType;
+    const origCanPlayType = typeof HTMLMediaElement !== 'undefined' ? HTMLMediaElement.prototype.canPlayType : null;
     const origIsTypeSupported = window.MediaSource?.isTypeSupported;
     const origDecodingInfo = navigator.mediaCapabilities?.decodingInfo?.bind(navigator.mediaCapabilities);
 
@@ -52,7 +52,7 @@
     window.addEventListener('cineglow:kill-switch', () => {
       isKilled = true;
       predicates.clear();
-      if (typeof origCanPlayType === 'function') HTMLMediaElement.prototype.canPlayType = origCanPlayType;
+      if (typeof origCanPlayType === 'function' && typeof HTMLMediaElement !== 'undefined') HTMLMediaElement.prototype.canPlayType = origCanPlayType;
       if (typeof origIsTypeSupported === 'function' && window.MediaSource) {
         window.MediaSource.isTypeSupported = origIsTypeSupported;
       }
@@ -66,6 +66,20 @@
     return window.__cineglowCodecGuard;
   }
 
+  const readCodecPolicy = () => {
+    try {
+      const raw = typeof document !== 'undefined' && document.documentElement?.getAttribute?.('data-cineglow-codecs');
+      if (!raw || raw === 'killed') return raw === 'killed' ? { killed: true } : null;
+      return JSON.parse(raw);
+    } catch (_) {
+      return null;
+    }
+  };
+
   const guard = installSharedCodecGuard();
-  guard.predicates.set('block-av1', (mime) => typeof mime === 'string' && /av01|av1/i.test(mime));
+  guard.predicates.set('block-av1', (mime) => {
+    const policy = readCodecPolicy();
+    if (policy?.killed || (policy && policy.blockAV1 === false)) return false;
+    return typeof mime === 'string' && /av01|av1/i.test(mime);
+  });
 })();

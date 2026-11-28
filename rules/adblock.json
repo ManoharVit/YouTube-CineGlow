@@ -6,6 +6,7 @@
     "condition": {
       "urlFilter": "||doubleclick.net",
       "initiatorDomains": ["youtube.com"],
+      "excludedInitiatorDomains": ["studio.youtube.com", "accounts.youtube.com", "consent.youtube.com"],
       "resourceTypes": ["script", "image", "xmlhttprequest", "sub_frame", "ping"]
     }
   },
@@ -16,6 +17,7 @@
     "condition": {
       "urlFilter": "||google-analytics.com",
       "initiatorDomains": ["youtube.com"],
+      "excludedInitiatorDomains": ["studio.youtube.com", "accounts.youtube.com", "consent.youtube.com"],
       "resourceTypes": ["script", "image", "xmlhttprequest", "ping"]
     }
   },
@@ -26,6 +28,7 @@
     "condition": {
       "urlFilter": "||googlesyndication.com",
       "initiatorDomains": ["youtube.com"],
+      "excludedInitiatorDomains": ["studio.youtube.com", "accounts.youtube.com", "consent.youtube.com"],
       "resourceTypes": ["script", "image", "xmlhttprequest", "sub_frame", "ping"]
     }
   },
@@ -36,6 +39,7 @@
     "condition": {
       "urlFilter": "||youtube.com/ptracking",
       "initiatorDomains": ["youtube.com"],
+      "excludedInitiatorDomains": ["studio.youtube.com", "accounts.youtube.com", "consent.youtube.com"],
       "resourceTypes": ["xmlhttprequest", "ping", "image"]
     }
   },
@@ -46,6 +50,7 @@
     "condition": {
       "urlFilter": "||youtube.com/api/stats/ads",
       "initiatorDomains": ["youtube.com"],
+      "excludedInitiatorDomains": ["studio.youtube.com", "accounts.youtube.com", "consent.youtube.com"],
       "resourceTypes": ["xmlhttprequest", "ping", "image"]
     }
   },
@@ -56,6 +61,7 @@
     "condition": {
       "urlFilter": "||youtube.com/pagead/",
       "initiatorDomains": ["youtube.com"],
+      "excludedInitiatorDomains": ["studio.youtube.com", "accounts.youtube.com", "consent.youtube.com"],
       "resourceTypes": ["script", "image", "xmlhttprequest", "sub_frame", "ping"]
     }
   },
@@ -66,6 +72,7 @@
     "condition": {
       "urlFilter": "||googleadservices.com",
       "initiatorDomains": ["youtube.com"],
+      "excludedInitiatorDomains": ["studio.youtube.com", "accounts.youtube.com", "consent.youtube.com"],
       "resourceTypes": ["script", "image", "xmlhttprequest", "sub_frame", "ping"]
     }
   },
@@ -76,6 +83,7 @@
     "condition": {
       "urlFilter": "||youtube.com/pcs/activeview",
       "initiatorDomains": ["youtube.com"],
+      "excludedInitiatorDomains": ["studio.youtube.com", "accounts.youtube.com", "consent.youtube.com"],
       "resourceTypes": ["xmlhttprequest", "ping", "image"]
     }
   },
@@ -86,6 +94,7 @@
     "condition": {
       "urlFilter": "||youtube.com/youtubei/v1/player/ad_break",
       "initiatorDomains": ["youtube.com"],
+      "excludedInitiatorDomains": ["studio.youtube.com", "accounts.youtube.com", "consent.youtube.com"],
       "resourceTypes": ["xmlhttprequest"]
     }
   },
@@ -96,6 +105,7 @@
     "condition": {
       "urlFilter": "||ad.youtube.com",
       "initiatorDomains": ["youtube.com"],
+      "excludedInitiatorDomains": ["studio.youtube.com", "accounts.youtube.com", "consent.youtube.com"],
       "resourceTypes": ["script", "image", "xmlhttprequest", "sub_frame", "ping"]
     }
   },
@@ -106,6 +116,7 @@
     "condition": {
       "urlFilter": "||youtube.com/get_midroll_info",
       "initiatorDomains": ["youtube.com"],
+      "excludedInitiatorDomains": ["studio.youtube.com", "accounts.youtube.com", "consent.youtube.com"],
       "resourceTypes": ["xmlhttprequest", "ping"]
     }
   }

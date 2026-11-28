@@ -563,4 +563,98 @@ describe('Network Backoff & Emergency Kill-Switch Suite', () => {
       assert.strictEqual(globalThis.window.CineGlowKilled, true);
     });
   });
+
+  describe('6. Background Service Worker Hardening & Privacy Compliance', () => {
+    let env;
+    let originalWindow;
+    let originalDocument;
+    let originalChrome;
+    let originalFetch;
+
+    beforeEach(() => {
+      env = setupMockEnvironment('https://www.youtube.com/watch?v=bgHardTest11');
+      originalWindow = globalThis.window;
+      originalDocument = globalThis.document;
+      originalChrome = globalThis.chrome;
+      originalFetch = globalThis.fetch;
+      globalThis.window = env.window;
+      globalThis.document = env.document;
+      globalThis.chrome = env.chrome;
+    });
+
+    afterEach(() => {
+      globalThis.window = originalWindow;
+      globalThis.document = originalDocument;
+      globalThis.chrome = originalChrome;
+      globalThis.fetch = originalFetch;
+    });
+
+    test('alarm sync refreshes policies without making undisclosed network requests to cineglow-policy.json', async () => {
+      const fetchCalls = [];
+      globalThis.fetch = async (url) => {
+        fetchCalls.push(String(url));
+        return { ok: true, json: async () => ({}) };
+      };
+      env.chrome.alarms.get = (name, cb) => cb(env.chrome.alarms._alarms[name] || null);
+      let createCalls = 0;
+      const origCreate = env.chrome.alarms.create;
+      env.chrome.alarms.create = (name, info) => {
+        createCalls++;
+        origCreate(name, info);
+      };
+
+      const bgCode = fs.readFileSync(path.join(__dirname, '../background/background.js'), 'utf8');
+      new Function(bgCode)();
+      await new Promise(r => setTimeout(r, 15));
+
+      for (const listener of env.chrome.alarms._listeners) {
+        listener({ name: 'AURA_KILL_SWITCH_SYNC' });
+      }
+      await new Promise(r => setTimeout(r, 15));
+
+      // Calling alarm ensure when already created must not reset alarm timer
+      assert.strictEqual(createCalls, 1, 'Alarm should be created only once when already scheduled');
+      assert.strictEqual(fetchCalls.some((u) => u.includes('cineglow-policy.json')), false, 'Must not poll undisclosed cineglow-policy.json endpoint');
+    });
+
+    test('cold-start sync.adblockEnabled change awaits policy hydration and cannot bypass DisableAdBlock', async () => {
+      env.chrome.storage.managed._data.DisableAdBlock = true;
+      const bgCode = fs.readFileSync(path.join(__dirname, '../background/background.js'), 'utf8');
+      new Function(bgCode)();
+
+      // Immediately fire user sync toggle BEFORE startup getPolicyState() resolves
+      const listener = env.chrome.storage.onChanged._listeners[0];
+      await listener({ adblockEnabled: { newValue: true } }, 'sync');
+
+      assert.strictEqual(
+        env.chrome.declarativeNetRequest._enabledRulesetIds.includes('adblock_rules'),
+        false,
+        'adblock_rules must remain disabled when DisableAdBlock policy is active'
+      );
+    });
+
+    test('rejects runtime messages from excluded YouTube subdomains and invalid SponsorBlock/Dislike inputs', async () => {
+      globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => [] });
+      const bgCode = fs.readFileSync(path.join(__dirname, '../background/background.js'), 'utf8');
+      new Function(bgCode)();
+      await new Promise(r => setTimeout(r, 20));
+
+      const listener = env.chrome.runtime.onMessage._listeners[0];
+      const studioHandled = listener(
+        { type: 'FETCH_SPONSOR_BLOCK', videoId: 'dQw4w9WgXcQ' },
+        { tab: { id: 9, url: 'https://studio.youtube.com/channel/UC123' } },
+        () => {}
+      );
+      assert.strictEqual(studioHandled, false, 'Excluded subdomain sender must be ignored');
+
+      let badIdResp = null;
+      listener(
+        { type: 'FETCH_SPONSOR_BLOCK', videoId: '../bad/path' },
+        { tab: { id: 1, url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' } },
+        (res) => { badIdResp = res; }
+      );
+      await new Promise(r => setTimeout(r, 15));
+      assert.deepStrictEqual(badIdResp, { success: false, error: 'Invalid video ID' });
+    });
+  });
 });

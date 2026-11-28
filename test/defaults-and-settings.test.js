@@ -70,7 +70,7 @@ describe('Settings Schema & Configuration Integrity', () => {
     assert.strictEqual(d.audioReactive, true);
 
     // Video / Display properties
-    assert.strictEqual(d.qualityEnabled, true);
+    assert.strictEqual(d.qualityEnabled, false);
     assert.strictEqual(d.preferredQuality, 'hd1080');
     assert.strictEqual(d.preferredSpeed, 1.0);
     assert.strictEqual(d.removeBlackBars, true);
@@ -223,7 +223,7 @@ describe('Settings Schema & Configuration Integrity', () => {
     }
   });
 
-  test('youtube-quality.js defaults qualityEnabled to true on fresh install (Finding 5)', async () => {
+  test('youtube-quality.js defaults qualityEnabled to false on fresh install matching AURA_DEFAULTS', async () => {
     const { setupMockEnvironment } = require('./helpers/mock-dom');
     const env = setupMockEnvironment();
     const origWindow = globalThis.window;
@@ -245,12 +245,12 @@ describe('Settings Schema & Configuration Integrity', () => {
       const quality = globalThis.window.CineGlowQuality;
       assert.ok(quality, 'CineGlowQuality must be exposed');
 
-      // Initially enabled matching shared default
-      assert.strictEqual(quality.settings.qualityEnabled, true, 'Default qualityEnabled must be true before storage read');
+      // Initially disabled matching shared default
+      assert.strictEqual(quality.settings.qualityEnabled, false, 'Default qualityEnabled must be false before storage read');
 
-      // After loadSettings with empty storage (fresh install), remains true
+      // After loadSettings with empty storage (fresh install), remains false
       await quality.loadSettings();
-      assert.strictEqual(quality.settings.qualityEnabled, true, 'qualityEnabled must remain true on fresh install when sync storage is empty');
+      assert.strictEqual(quality.settings.qualityEnabled, false, 'qualityEnabled must remain false on fresh install when sync storage is empty');
       assert.strictEqual(quality.settings.preferredQuality, 'hd1080');
     } finally {
       globalThis.window = origWindow;
@@ -435,6 +435,55 @@ describe('Settings Schema & Configuration Integrity', () => {
       globalThis.window = origWindow;
       globalThis.document = origDoc;
       globalThis.chrome = origChrome;
+    }
+  });
+
+  test('Batch 3: popup codec reload prompt exists, Glow slider change flushes immediately, and quality lock enforces ForceDefaultQuality', async () => {
+    const popupHtml = fs.readFileSync(path.join(__dirname, '../popup/popup.html'), 'utf8');
+    const popupJs = fs.readFileSync(path.join(__dirname, '../popup/popup.js'), 'utf8');
+    assert.ok(popupHtml.includes('id="codecReloadNote"') && popupHtml.includes('id="codecReloadBtn"'));
+    assert.ok(popupJs.includes("el.addEventListener('change', async () =>") && popupJs.includes('showCodecReloadPrompt'));
+
+    const { setupMockEnvironment, MockVideoElement } = require('./helpers/mock-dom');
+    const env = setupMockEnvironment('https://www.youtube.com/watch?v=qPolicy1');
+    const origWindow = globalThis.window;
+    const origDoc = globalThis.document;
+    const origChrome = globalThis.chrome;
+    const origLoc = globalThis.location;
+
+    const video = new MockVideoElement();
+    video.readyState = 4;
+    const posted = [];
+    env.window.postMessage = (msg) => posted.push(msg);
+    env.window.CineGlowPlayer = {
+      isWatchPage: true,
+      video,
+      videoId: 'qPolicy1',
+      isAdShowing: false,
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    };
+    env.chrome.storage.managed._data = { ForceDefaultQuality: 'hd720' };
+    env.chrome.storage.sync._data = { qualityEnabled: false, preferredQuality: 'hd2160' };
+
+    try {
+      globalThis.window = env.window;
+      globalThis.document = env.document;
+      globalThis.chrome = env.chrome;
+      globalThis.location = env.window.location;
+
+      new Function(fs.readFileSync(path.join(__dirname, '../content/youtube-quality.js'), 'utf8'))();
+      await new Promise((r) => setTimeout(r, 30));
+
+      env.chrome.storage.onChanged._listeners.forEach((fn) => fn({ qualityEnabled: { newValue: false } }, 'sync'));
+      assert.strictEqual(env.window.CineGlowQuality.settings.qualityEnabled, true, 'ForceDefaultQuality must keep qualityEnabled forced on');
+      assert.strictEqual(env.window.CineGlowQuality.settings.preferredQuality, 'hd720');
+    } finally {
+      globalThis.window.dispatchEvent(new Event('cineglow:kill-switch'));
+      globalThis.window = origWindow;
+      globalThis.document = origDoc;
+      globalThis.chrome = origChrome;
+      globalThis.location = origLoc;
     }
   });
 });

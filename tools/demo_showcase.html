@@ -279,8 +279,8 @@
     }
     .display-rig {
       position: relative;
-      width: 1100px;
-      height: 618px;
+      width: 1024px;
+      height: 640px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -303,7 +303,7 @@
       width: 100%;
       height: 100%;
       border-radius: 14px;
-      background: #000000;
+      background: #0f0f0f;
       border: 1px solid rgba(255, 255, 255, 0.16);
       box-shadow: 0 25px 60px rgba(0, 0, 0, 0.8);
       overflow: hidden;
@@ -312,7 +312,7 @@
     .monitor-frame img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       display: block;
     }
     .split-badge {
@@ -375,7 +375,9 @@
     .s2-preview-frame {
       position: relative;
       width: 100%;
-      height: 580px;
+      aspect-ratio: 16 / 10;
+      max-height: 640px;
+      background: #0f0f0f;
       border-radius: 14px;
       overflow: hidden;
       border: 1px solid rgba(255, 255, 255, 0.12);
@@ -384,7 +386,8 @@
     .s2-preview-frame img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
+      display: block;
     }
     .s2-preview-glow {
       position: absolute;
@@ -680,65 +683,96 @@
     }
 
     /* ========================================================
-       SCENE 4: Cinema Mastery & Display Tools
+       SCENE 4: Cinema Mastery & Display Tools (2-Beat Spotlight)
        ======================================================== */
+    .s4-beat-bar {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .s4-beat-pill {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 5px 14px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #94a3b8;
+    }
+    .s4-beat-pill.active {
+      background: rgba(16, 185, 129, 0.18);
+      border-color: rgba(16, 185, 129, 0.45);
+      color: #34d399;
+    }
     .s4-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 24px;
+      display: none;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 32px;
       width: 100%;
       max-width: 1560px;
       padding: 0 40px;
-      margin-top: 20px;
+      margin-top: 4px;
+    }
+    .s4-grid.active-beat {
+      display: grid;
     }
     .cinema-tool-card {
       background: #0f111a;
       border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 14px;
-      padding: 20px;
+      padding: 18px;
       display: flex;
       flex-direction: column;
-      box-shadow: 0 15px 40px rgba(0,0,0,0.5);
+      box-shadow: 0 18px 45px rgba(0,0,0,0.55);
     }
     .tool-thumb {
       width: 100%;
-      height: 180px;
-      background: #000;
-      border-radius: 8px;
+      aspect-ratio: 16 / 10;
+      background: #0f0f0f;
+      border-radius: 10px;
       overflow: hidden;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
       position: relative;
       border: 1px solid rgba(255, 255, 255, 0.08);
     }
     .tool-thumb img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
+      display: block;
+    }
+    .tool-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 4px;
     }
     .tool-h3 {
-      font-size: 16px;
+      font-size: 18px;
       font-weight: 700;
       color: #ffffff;
-      margin-bottom: 6px;
+      margin: 0;
     }
     .tool-p {
-      font-size: 12px;
+      font-size: 13px;
       color: #94a3b8;
-      line-height: 1.4;
-      flex: 1;
+      line-height: 1.45;
+      margin: 0;
     }
     .tool-status {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       gap: 6px;
       font-size: 11px;
       font-weight: 600;
       color: #10b981;
-      margin-top: 14px;
-      background: rgba(16, 185, 129, 0.1);
-      padding: 4px 8px;
-      border-radius: 4px;
-      align-self: flex-start;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      padding: 4px 10px;
+      border-radius: 20px;
+      white-space: nowrap;
     }
 
     /* ========================================================
@@ -746,17 +780,18 @@
        ======================================================== */
     .s5-wrap {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 40px;
+      grid-template-columns: 1.12fr 0.88fr;
+      gap: 36px;
       width: 100%;
-      max-width: 1560px;
+      max-width: 1600px;
       padding: 0 40px;
       align-items: center;
     }
     .hud-showcase-frame {
       position: relative;
       width: 100%;
-      height: 520px;
+      aspect-ratio: 16 / 10;
+      background: #0f0f0f;
       border-radius: 14px;
       overflow: hidden;
       border: 1px solid rgba(255, 255, 255, 0.14);
@@ -765,7 +800,8 @@
     .hud-showcase-frame img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
+      display: block;
     }
     .tools-list-card {
       display: flex;
@@ -945,14 +981,14 @@
       <img src="../icons/icon-128.png" class="header-logo" alt="Logo">
       <div class="header-title-wrap">
         <div class="header-title">
-          YouTube CineGlow <span class="header-badge">v3.0.0 Pro</span>
+          CineGlow Pro for YouTube <span class="header-badge">v3.0.0</span>
         </div>
-        <div class="header-subtitle">Advanced Ambient Lighting &amp; Video Suite for Chrome</div>
+        <div class="header-subtitle">ScreenX Ambient Lighting, Audio DSP &amp; Cinema Suite</div>
       </div>
     </div>
 
     <nav class="header-nav">
-      <div class="nav-step" id="nav-1">1. Ambient Lighting</div>
+      <div class="nav-step" id="nav-1">1. ScreenX Glow</div>
       <div class="nav-step" id="nav-2">2. Controls &amp; Presets</div>
       <div class="nav-step" id="nav-3">3. Audio DSP Suite</div>
       <div class="nav-step" id="nav-4">4. Cinema Mastery</div>
@@ -963,7 +999,7 @@
     <div class="header-right">
       <div class="cws-pill">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6L9 17l-5-5"/></svg>
-        <span>Chrome Web Store Verified</span>
+        <span>Chrome Web Store Release</span>
       </div>
     </div>
   </header>
@@ -974,28 +1010,27 @@
     <!-- SCENE 1: Ambient Lighting -->
     <section class="scene" id="scene-1">
       <div class="s1-wrap">
-        <div class="hero-tag">Real-Time Canvas 2D Ambient Light Engine</div>
-        <h1 class="hero-h1">Next-Generation <span>Ambient Glow</span> for YouTube</h1>
-        <p class="hero-sub">Immersive real-time edge color sampling that seamlessly diffuses video illumination onto your screen.</p>
+        <div class="hero-tag">ScreenX 4-Sided Edge Extrusion &amp; Canvas 2D Engine</div>
+        <h1 class="hero-h1">4-Sided <span>ScreenX Glow</span> for YouTube</h1>
+        <p class="hero-sub">Live edge-sampled lighting and Dark Cinema watch styling extended around all four sides of the player.</p>
         
         <div class="display-rig">
           <div class="glow-aura" id="s1-glow-aura"></div>
           <div class="monitor-frame">
-            <img src="../store_assets/screenshot_1_ambient_lighting.png" alt="Ambient Glow Demo">
-            <div class="split-badge active-glow">✨ Ambient Glow Active (60 FPS)</div>
+            <img src="../store_assets/screenshot_6_screenx_glow.png" alt="ScreenX 4-Sided Glow Demo">
           </div>
           <div class="feature-chips">
             <div class="chip">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-              Zero-Lag Hardware Accelerated
+              640×360 Perimeter Sampler
             </div>
             <div class="chip">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
-              Multi-Edge Directional Control
+              Dark Cinema &amp; Light-Theme Chips
             </div>
             <div class="chip">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-              Adaptive Smooth Transitions
+              Calibrated 16px Blur &amp; Radial Mask
             </div>
           </div>
         </div>
@@ -1006,17 +1041,17 @@
     <section class="scene" id="scene-2">
       <div class="s2-grid">
         <div class="s2-left">
-          <div class="hero-tag">Minimalist High-Contrast UI</div>
+          <div class="hero-tag">Live-Tinted High-Contrast Popup UI</div>
           <h1 class="hero-h1" style="text-align: left; font-size: 34px; margin-bottom: 8px;">
-            Quiet, Compact <span>Live Controls</span>
+            Glow · Video · Audio <span>&amp; Tools</span>
           </h1>
           <p class="hero-sub" style="text-align: left; margin-bottom: 20px;">
-            Fine-tune intensity, spread, smoothness, and independent edge projection without leaving your video.
+            Switch ScreenX Mode, fine-tune intensity, spread, and edge toggles in a live-tinted popup with offline fonts.
           </p>
 
           <div class="s2-preview-frame">
             <div class="s2-preview-glow" id="s2-glow-bg"></div>
-            <img src="../store_assets/screenshot_2_playback_settings.png" alt="Playback Settings In Action">
+            <img src="../store_assets/screenshot_1_ambient_lighting.png" alt="CineGlow v3.0.0 Live Popup Controls">
           </div>
         </div>
 
@@ -1025,9 +1060,9 @@
             <div class="card-title-row">
               <h3>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#6366f1" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                Glow
+                CineGlow v3.0.0 · Glow
               </h3>
-              <div class="card-badge-active">ACTIVE</div>
+              <div class="card-badge-active">ACTIVE GLOW</div>
             </div>
 
             <div class="ui-demo-section">
@@ -1043,30 +1078,30 @@
               <div class="demo-slider-row">
                 <div class="demo-slider-hdr">
                   <span>Intensity</span>
-                  <span class="demo-slider-val" id="demo-int-val">75%</span>
+                  <span class="demo-slider-val" id="demo-int-val">90%</span>
                 </div>
                 <div class="demo-track">
-                  <div class="demo-fill" id="demo-int-fill" style="width: 75%;"></div>
+                  <div class="demo-fill" id="demo-int-fill" style="width: 90%;"></div>
                 </div>
               </div>
 
               <div class="demo-slider-row">
                 <div class="demo-slider-hdr">
                   <span>Spread Distance</span>
-                  <span class="demo-slider-val" id="demo-spr-val">150%</span>
+                  <span class="demo-slider-val" id="demo-spr-val">200%</span>
                 </div>
                 <div class="demo-track">
-                  <div class="demo-fill" id="demo-spr-fill" style="width: 75%; background:#38bdf8;"></div>
+                  <div class="demo-fill" id="demo-spr-fill" style="width: 80%; background:#38bdf8;"></div>
                 </div>
               </div>
 
               <div class="demo-slider-row">
                 <div class="demo-slider-hdr">
                   <span>Smoothness &amp; Blur</span>
-                  <span class="demo-slider-val" id="demo-smo-val">60%</span>
+                  <span class="demo-slider-val" id="demo-smo-val">50%</span>
                 </div>
                 <div class="demo-track">
-                  <div class="demo-fill" id="demo-smo-fill" style="width: 60%; background:#818cf8;"></div>
+                  <div class="demo-fill" id="demo-smo-fill" style="width: 50%; background:#818cf8;"></div>
                 </div>
               </div>
             </div>
@@ -1154,19 +1189,19 @@
             <div class="dsp-feature-row">
               <div class="dsp-feat-info">
                 <h4>Dynamic Range Normalizer</h4>
-                <p>Smooths jarring volume jumps between scenes and videos.</p>
+                <p>Default ON with +9 dB makeup gain to smooth jarring volume jumps.</p>
               </div>
               <div class="dsp-metric-badge" style="color:#10b981; background:rgba(16,185,129,0.12); border-color:rgba(16,185,129,0.3);">
-                ENABLED
+                DEFAULT ON
               </div>
             </div>
 
             <div class="dsp-feature-row">
               <div class="dsp-feat-info">
                 <h4>Extra Volume Boost</h4>
-                <p>Amplify low-volume uploads up to 200% safely.</p>
+                <p>Amplify low-volume uploads safely up to 300% with peak limiting.</p>
               </div>
-              <div class="dsp-metric-badge" id="vol-boost-val">150% BOOST</div>
+              <div class="dsp-metric-badge" id="vol-boost-val">250% BOOST</div>
             </div>
 
             <div class="dsp-feature-row">
@@ -1193,66 +1228,79 @@
       </div>
     </section>
 
-    <!-- SCENE 4: Cinema Mastery & Display Tools -->
+    <!-- SCENE 4: Cinema Mastery & Display Tools (2-Beat Large Spotlight) -->
     <section class="scene" id="scene-4">
       <div class="s1-wrap">
         <div class="hero-tag" style="color:#10b981; background:rgba(16,185,129,0.12); border-color:rgba(16,185,129,0.3);">
-          Display &amp; Cinema Optimization
+          Framing, Playback Speed &amp; 4K Capture
         </div>
-        <h1 class="hero-h1">Maximize <span>Every Pixel</span> of Your Screen</h1>
-        <p class="hero-sub">Auto-detect black bars, fill ultrawide displays, and eliminate YouTube clutter with clean cinema theater mode.</p>
+        <h1 class="hero-h1">Crop Bars, Control Speed <span>&amp; Capture 4K</span></h1>
+        <p class="hero-sub" style="margin-bottom: 14px;">Clean theater layouts, auto-cropped letterbox bars, precision speed controls, and full 4K PNG frame saves.</p>
 
-        <div class="s4-grid">
-          <!-- Tool 1 -->
+        <div class="s4-beat-bar">
+          <div class="s4-beat-pill active" id="s4-pill-1">1 / 2 · Auto-Crop &amp; Clean Theater</div>
+          <div class="s4-beat-pill" id="s4-pill-2">2 / 2 · Speed Recorder, Ultrawide &amp; 4K PNG</div>
+        </div>
+
+        <!-- Beat 1: Auto-Crop Black Bars + Clean Theater Mode -->
+        <div class="s4-grid active-beat" id="s4-beat-1">
           <div class="cinema-tool-card">
             <div class="tool-thumb">
-              <img src="../store_assets/screenshot_autocrop_blackbars.png" alt="Auto-Crop">
+              <img src="../store_assets/screenshot_autocrop_blackbars.png" alt="Auto-Crop Black Bars">
             </div>
-            <h3 class="tool-h3">Auto-Crop Black Bars</h3>
-            <p class="tool-p">Automatically detects cinematic letterboxing and zooms video to eliminate wasted black bars.</p>
-            <div class="tool-status">
-              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-              Auto-Crop Active
+            <div class="tool-meta-row">
+              <h3 class="tool-h3">Auto-Crop Black Bars</h3>
+              <div class="tool-status">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                Letterbox Clip
+              </div>
             </div>
+            <p class="tool-p">Detects horizontal letterboxing with subtitle tolerance and crops wasted black bars cleanly.</p>
           </div>
 
-          <!-- Tool 2 -->
           <div class="cinema-tool-card">
             <div class="tool-thumb">
-              <img src="../store_assets/screenshot_1_ambient_lighting.png" alt="Ultrawide">
+              <img src="../store_assets/screenshot_4_theatre_mode.png" alt="Clean Theater Mode">
             </div>
-            <h3 class="tool-h3">21:9 Ultrawide Zoom</h3>
-            <p class="tool-p">Expands standard 16:9 content to seamlessly fill 21:9 and 32:9 curved ultrawide monitors.</p>
-            <div class="tool-status">
-              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-              Zoom-to-Fit Ready
+            <div class="tool-meta-row">
+              <h3 class="tool-h3">Clean Theater Mode</h3>
+              <div class="tool-status">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                Centered Focus
+              </div>
             </div>
+            <p class="tool-p">Centers the video with ambient lighting and hides sidebars, comments, and watch-page clutter.</p>
+          </div>
+        </div>
+
+        <!-- Beat 2: Precision Speed & MKV Recorder + 4K Frame Snap, SponsorBlock & Fill Ultrawide -->
+        <div class="s4-grid" id="s4-beat-2">
+          <div class="cinema-tool-card">
+            <div class="tool-thumb">
+              <img src="../store_assets/screenshot_2_playback_settings.png" alt="Playback Speed 0.1x-10x and MKV Recording">
+            </div>
+            <div class="tool-meta-row">
+              <h3 class="tool-h3">Speed Menu (0.1×–10×) &amp; MKV Recorder</h3>
+              <div class="tool-status">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                1.25× &amp; REC 30 FPS
+              </div>
+            </div>
+            <p class="tool-p">Slow-Mo, Precision, and Turbo speed dials paired with live client-side MKV stream recording.</p>
           </div>
 
-          <!-- Tool 3 -->
           <div class="cinema-tool-card">
             <div class="tool-thumb">
-              <img src="../store_assets/screenshot_4_theatre_mode.png" alt="Clean Theater">
+              <img src="../store_assets/screenshot_5_frame_snap.png" alt="3840x2160 4K PNG Snap, SponsorBlock and Fill Ultrawide">
             </div>
-            <h3 class="tool-h3">Clean Theater Mode</h3>
-            <p class="tool-p">Dims YouTube masthead, sidebars, and comments to center the video in a distraction-free theater.</p>
-            <div class="tool-status">
-              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-              Cinema Frame
+            <div class="tool-meta-row">
+              <h3 class="tool-h3">4K PNG Snap, SponsorBlock &amp; Ultrawide</h3>
+              <div class="tool-status">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                3840×2160 PNG
+              </div>
             </div>
-          </div>
-
-          <!-- Tool 4 -->
-          <div class="cinema-tool-card">
-            <div class="tool-thumb">
-              <img src="../store_assets/screenshot_5_frame_snap.png" alt="Eye Care">
-            </div>
-            <h3 class="tool-h3">Eye-Care &amp; Night Mode</h3>
-            <p class="tool-p">Blue-light filter warmth adjustments, custom brightness, and contrast controls for late-night viewing.</p>
-            <div class="tool-status">
-              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-              Warmth Filter
-            </div>
+            <p class="tool-p">Floating toolbar saves lossless 4K PNG frames alongside SponsorBlock markers and Ultrawide Fill.</p>
           </div>
         </div>
       </div>
@@ -1266,12 +1314,12 @@
         </div>
 
         <div class="tools-list-card">
-          <div class="hero-tag" style="align-self: flex-start;">Telemetry &amp; Creator Utilities</div>
+          <div class="hero-tag" style="align-self: flex-start;">Telemetry &amp; Power Tools</div>
           <h2 style="font-size: 28px; font-weight: 800; color: #ffffff; line-height: 1.2;">
-            Real-Time HUD &amp; <span>Floating Tools</span>
+            Stats HUD, SponsorBlock <span>&amp; A-B Loop</span>
           </h2>
           <p style="font-size: 14px; color: #94a3b8; margin-bottom: 8px;">
-            Draggable telemetry overlay with true VSync frametimes, plus an integrated in-player floating toolbar.
+            Shadow DOM Stats HUD plus SponsorBlock auto-skipping, precision [ ] A-B looping, and clean feed filters.
           </p>
 
           <div class="tool-item-box">
@@ -1279,8 +1327,8 @@
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
             </div>
             <div class="tool-text">
-              <h4>Quality Stats HUD</h4>
-              <p>Live playback FPS, dropped frame counters, and scrolling 2D canvas frame-timing chart.</p>
+              <h4>Quality Stats HUD &amp; A-B Section Looper</h4>
+              <p>Live VSync frame-time graph plus keyboard [ ] \ Esc looping with timeline overlay markers.</p>
             </div>
           </div>
 
@@ -1289,8 +1337,8 @@
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
             </div>
             <div class="tool-text">
-              <h4>4K Frame Screenshot Grabber</h4>
-              <p>Captures uncompressed video frames at raw resolution, bypassing all YouTube controls and subtitles.</p>
+              <h4>4K Frame Snap &amp; Video Recorder</h4>
+              <p>Uncompressed raw video screenshots and client-side WebM/MKV recording with live AUDIO status.</p>
             </div>
           </div>
 
@@ -1299,8 +1347,8 @@
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="17" x2="22" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/></svg>
             </div>
             <div class="tool-text">
-              <h4>Dedicated Picture-in-Picture &amp; Recorder</h4>
-              <p>One-click floating window toggle and native client-side stream video recording.</p>
+              <h4>SponsorBlock &amp; Smart AdBlock</h4>
+              <p>Client-side auto-skip and 16× fast-forward for sponsors, self-promo, chapters, and video ads.</p>
             </div>
           </div>
 
@@ -1309,8 +1357,8 @@
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             </div>
             <div class="tool-text">
-              <h4>Smart AdBlock &amp; Return YouTube Dislike</h4>
-              <p>Clean ad-skipping pipeline with restored public rating and dislike counters.</p>
+              <h4>Return Dislikes &amp; Hide AI Videos</h4>
+              <p>Restored dislike counts, opt-in official AI-disclosure filtering, Hide Shorts, and codec blockers.</p>
             </div>
           </div>
         </div>
@@ -1325,9 +1373,9 @@
           <img src="../icons/icon-128.png" class="outro-logo-img" alt="CineGlow Pro">
         </div>
 
-        <h1 class="outro-h1">YouTube CineGlow Pro</h1>
+        <h1 class="outro-h1">CineGlow Pro for YouTube</h1>
         <p class="outro-p">
-          The ultimate ambient lighting, audio DSP, and cinema toolkit for YouTube. Engineered with zero-polling architecture and strict WCAG 2.1 AAA accessibility.
+          Open-source ScreenX ambient lighting, studio Web Audio DSP, and cinema productivity suite built for Chrome Manifest V3.
         </p>
 
         <div class="spec-badges-row">
@@ -1337,11 +1385,11 @@
           </div>
           <div class="spec-badge">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-            Zero Memory Leaks (EventTarget Lifecycle)
+            493 Automated QA Tests
           </div>
           <div class="spec-badge">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
-            100% WCAG AAA Contrast
+            Chrome Web Store Release
           </div>
         </div>
 
@@ -1372,7 +1420,7 @@
       <div class="progress-fill" id="progress-bar"></div>
     </div>
     <div class="footer-left">
-      <div class="scene-counter" id="timer-display">00:00 / 00:48</div>
+      <div class="scene-counter" id="timer-display">00:00 / 01:36</div>
       <div class="scene-title-badge" id="scene-title-badge">1. Ambient Lighting Engine</div>
       <div class="scene-desc-badge" id="scene-desc-badge">— Immersive multi-edge dynamic color projection</div>
     </div>
@@ -1384,16 +1432,16 @@
   </footer>
 
   <script>
-    // Total Duration: 48 seconds
-    const TOTAL_DURATION = 48.0;
+    // Total Duration: 96 seconds (16s per scene, <= 100s max)
+    const TOTAL_DURATION = 96.0;
 
     const SCENES = [
-      { id: 'scene-1', nav: 'nav-1', start: 0.0, end: 8.0, title: '1. Ambient Lighting Engine', desc: '— Immersive multi-edge dynamic color projection' },
-      { id: 'scene-2', nav: 'nav-2', start: 8.0, end: 16.0, title: '2. Live Controls & Presets', desc: '— Compact, non-template popup with live fine-tuning' },
-      { id: 'scene-3', nav: 'nav-3', start: 16.0, end: 24.0, title: '3. Audio DSP Suite', desc: '— Studio dynamic normalizer, volume boost & 5-band EQ' },
-      { id: 'scene-4', nav: 'nav-4', start: 24.0, end: 32.0, title: '4. Cinema & Display Mastery', desc: '— Auto-crop black bars, ultrawide 21:9 & clean theater mode' },
-      { id: 'scene-5', nav: 'nav-5', start: 32.0, end: 40.0, title: '5. Telemetry & In-Player Tools', desc: '— Quality Stats HUD, 4K snapshot grabber & PiP window' },
-      { id: 'scene-6', nav: 'nav-6', start: 40.0, end: 48.0, title: '6. Architecture & Attribution', desc: '— Manifest V3, zero-polling lifecycle & developer sign-off' }
+      { id: 'scene-1', nav: 'nav-1', start: 0.0, end: 16.0, title: '1. ScreenX 4-Sided Glow', desc: '— Edge-sampled ambient lighting & Dark Cinema watch theme' },
+      { id: 'scene-2', nav: 'nav-2', start: 16.0, end: 32.0, title: '2. Live Controls & Presets', desc: '— Glow | Video | Audio | Tools popup with presets & edge tuning' },
+      { id: 'scene-3', nav: 'nav-3', start: 32.0, end: 48.0, title: '3. Audio DSP Suite', desc: '— Default volume normalizer, 300% boost & 5-band equalizer' },
+      { id: 'scene-4', nav: 'nav-4', start: 48.0, end: 64.0, title: '4. Cinema, Speed & 4K Capture', desc: '— Auto-crop black bars, Clean Theater, MKV recorder & 4K PNG snap' },
+      { id: 'scene-5', nav: 'nav-5', start: 64.0, end: 80.0, title: '5. Stats HUD & SponsorBlock', desc: '— Live VP9/4K frame telemetry, SponsorBlock, A-B loop & feed filters' },
+      { id: 'scene-6', nav: 'nav-6', start: 80.0, end: 96.0, title: '6. Architecture & Release', desc: '— Chrome Manifest V3, 493 QA tests & Chrome Web Store build' }
     ];
 
     const canvas = document.getElementById('ambient-bg');
@@ -1410,7 +1458,7 @@
       // 2. Timer format
       const curM = String(Math.floor(t / 60)).padStart(2, '0');
       const curS = String(Math.floor(t % 60)).padStart(2, '0');
-      document.getElementById('timer-display').textContent = `${curM}:${curS} / 00:48`;
+      document.getElementById('timer-display').textContent = `${curM}:${curS} / 01:36`;
 
       // 3. Find active scene
       let activeSceneIndex = 0;
@@ -1493,19 +1541,19 @@
         const intFill = document.getElementById('demo-int-fill');
         const s2Glow = document.getElementById('s2-glow-bg');
 
-        if (s2Local < 3.0) {
+        if (s2Local < 5.5) {
           sub.classList.remove('active');
           bal.classList.add('active');
           viv.classList.remove('active');
-          intVal.textContent = '75%';
-          intFill.style.width = '75%';
-          if (s2Glow) s2Glow.style.opacity = '0.7';
-        } else if (s2Local < 5.5) {
+          intVal.textContent = '90%';
+          intFill.style.width = '90%';
+          if (s2Glow) s2Glow.style.opacity = '0.75';
+        } else if (s2Local < 11.0) {
           sub.classList.remove('active');
           bal.classList.remove('active');
           viv.classList.add('active');
-          intVal.textContent = '95%';
-          intFill.style.width = '95%';
+          intVal.textContent = '100%';
+          intFill.style.width = '100%';
           if (s2Glow) s2Glow.style.opacity = '1.0';
         } else {
           sub.classList.add('active');
@@ -1529,8 +1577,28 @@
         }
         const volVal = document.getElementById('vol-boost-val');
         if (volVal) {
-          const boost = Math.round(100 + ((s3Local / 8) * 50));
+          const boost = Math.round(100 + ((s3Local / 16) * 200));
           volVal.textContent = `${boost}% BOOST`;
+        }
+      }
+
+      // Scene 4: 2-Beat Large Screenshot Spotlight (48-56s vs 56-64s)
+      if (activeSceneIndex === 3) {
+        const s4Local = t - SCENES[3].start;
+        const beat1 = document.getElementById('s4-beat-1');
+        const beat2 = document.getElementById('s4-beat-2');
+        const pill1 = document.getElementById('s4-pill-1');
+        const pill2 = document.getElementById('s4-pill-2');
+        const descBadge = document.getElementById('scene-desc-badge');
+        const showSecondBeat = s4Local >= 8.0;
+        if (beat1) beat1.classList.toggle('active-beat', !showSecondBeat);
+        if (beat2) beat2.classList.toggle('active-beat', showSecondBeat);
+        if (pill1) pill1.classList.toggle('active', !showSecondBeat);
+        if (pill2) pill2.classList.toggle('active', showSecondBeat);
+        if (descBadge) {
+          descBadge.textContent = showSecondBeat
+            ? '— 0.1×–10× speed dial, MKV recording, SponsorBlock & 4K PNG snap'
+            : '— Auto-crop black bars & distraction-free Clean Theater';
         }
       }
     };

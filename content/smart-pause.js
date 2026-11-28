@@ -5,9 +5,20 @@
   let pausedByExtension = false;
   let lastExtensionPauseTime = 0;
   let lastVideo = null;
+  let lastVideoId = null;
   let blurTimer = null;
   let isKilled = false;
   let hasExplicitMode = false;
+
+  function setAutoPausedState(paused) {
+    pausedByExtension = Boolean(paused);
+    if (!document.documentElement) return;
+    if (pausedByExtension) {
+      document.documentElement.setAttribute('data-cineglow-auto-paused', 'true');
+    } else {
+      document.documentElement.removeAttribute('data-cineglow-auto-paused');
+    }
+  }
 
   const handleStorageChange = (changes, area) => {
     if (isKilled || window.CineGlowKilled) return;
@@ -61,17 +72,19 @@
     }
     if (document.hidden) return true;
     if (autoPauseMode === 'app' && typeof document.hasFocus === 'function') {
-      if (document.activeElement?.tagName === 'IFRAME') return false;
       if (!document.hasFocus()) return true;
+      if (document.activeElement?.tagName === 'IFRAME') return false;
     }
     return false;
   }
 
   function resumePlayback() {
-    const video = window.CineGlowPlayer?.video;
+    const video = window.CineGlowPlayer?.video || lastVideo;
     if (video && pausedByExtension) {
-      pausedByExtension = false;
-      video.play().catch(() => {});
+      setAutoPausedState(false);
+      if (!video.ended && !document.documentElement?.hasAttribute?.('cineglow-ai-watch-hidden')) {
+        video.play().catch(() => {});
+      }
     }
   }
 
@@ -89,7 +102,7 @@
       if (!video.paused) {
         lastExtensionPauseTime = Date.now();
         video.pause();
-        pausedByExtension = true;
+        setAutoPausedState(true);
       }
     } else if (pausedByExtension) {
       resumePlayback();
@@ -129,13 +142,13 @@
 
   const onUserPlay = () => {
     if (!shouldPause()) {
-      pausedByExtension = false;
+      setAutoPausedState(false);
     }
   };
 
   const onUserPause = () => {
-    if (!shouldPause() || (Date.now() - lastExtensionPauseTime > 200)) {
-      pausedByExtension = false;
+    if (!shouldPause() || (Date.now() - lastExtensionPauseTime > 1000)) {
+      setAutoPausedState(false);
     }
   };
 
@@ -143,13 +156,16 @@
     if (isKilled) return;
     const state = e?.detail;
     if (!state) return;
-    if (state.video !== lastVideo) {
+    const nextVideoId = state.videoId || null;
+    const videoIdChanged = Boolean(nextVideoId && nextVideoId !== lastVideoId);
+    lastVideoId = nextVideoId;
+    if (state.video !== lastVideo || videoIdChanged) {
       if (lastVideo) {
         lastVideo.removeEventListener('play', onUserPlay);
         lastVideo.removeEventListener('pause', onUserPause);
       }
       lastVideo = state.video;
-      pausedByExtension = false;
+      setAutoPausedState(false);
       if (lastVideo) {
         lastVideo.addEventListener('play', onUserPlay, { passive: true });
         lastVideo.addEventListener('pause', onUserPause, { passive: true });
@@ -177,6 +193,7 @@
     if (pausedByExtension) {
       resumePlayback();
     }
+    setAutoPausedState(false);
     if (lastVideo) {
       lastVideo.removeEventListener('play', onUserPlay);
       lastVideo.removeEventListener('pause', onUserPause);

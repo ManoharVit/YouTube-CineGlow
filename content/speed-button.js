@@ -62,12 +62,25 @@
   }
 
   function isNativeSpeedMenuOpen() {
-    return Array.from(document.querySelectorAll('.ytp-settings-menu, .ytp-panel-speed')).some((menu) => {
+    const speedPanels = Array.from(document.querySelectorAll('.ytp-panel-speed'));
+    if (speedPanels.some((panel) => {
+      if (!panel.getClientRects || panel.getClientRects().length === 0) return false;
+      const style = typeof getComputedStyle === 'function' ? getComputedStyle(panel) : panel.style;
+      return style.display !== 'none' && style.visibility !== 'hidden';
+    })) {
+      return true;
+    }
+    return Array.from(document.querySelectorAll('.ytp-settings-menu')).some((menu) => {
       if (!menu.getClientRects || menu.getClientRects().length === 0) return false;
       const style = typeof getComputedStyle === 'function' ? getComputedStyle(menu) : menu.style;
-      return style.display !== 'none' && style.visibility !== 'hidden';
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      return Boolean(menu.querySelector?.('.ytp-panel-speed') && !menu.querySelector?.('.ytp-quality-menu'));
     });
   }
+
+  let holdTo2xUntil = 0;
+  let pendingReadyCleanup = null;
+  let hasUserAdjustedSpeed = false;
 
   function checkAdActive() {
     if (isAdActive()) {
@@ -84,9 +97,27 @@
     }
   }, { passive: true, signal });
 
-  window.addEventListener('pointerdown', () => { isPointerDownOnVideo = true; }, { passive: true, signal });
-  window.addEventListener('pointerup', () => { isPointerDownOnVideo = false; }, { passive: true, signal });
-  window.addEventListener('pointercancel', () => { isPointerDownOnVideo = false; }, { passive: true, signal });
+  window.addEventListener('pointerdown', (e) => {
+    if (e?.button !== undefined && e.button !== 0) return;
+    const t = e?.target;
+    if (!t || t === document || t === window || t.closest?.('#movie_player, #shorts-player, .html5-video-player')) {
+      isPointerDownOnVideo = true;
+    }
+  }, { passive: true, signal });
+
+  const clearPointerDown = () => {
+    if (isPointerDownOnVideo) {
+      const v = getMainVideo();
+      if (v && v.playbackRate === 2.0 && preferredSpeed !== 2.0) {
+        holdTo2xUntil = Date.now() + 1200;
+      }
+    }
+    isPointerDownOnVideo = false;
+  };
+  window.addEventListener('pointerup', clearPointerDown, { passive: true, signal });
+  window.addEventListener('pointercancel', clearPointerDown, { passive: true, signal });
+  window.addEventListener('blur', clearPointerDown, { passive: true, signal });
+  window.addEventListener('contextmenu', clearPointerDown, { passive: true, signal });
 
   document.addEventListener('click', (e) => {
     if (e.target?.closest?.('.ytp-settings-menu, .ytp-panel-speed, .ytp-settings-button, .ytp-menuitem')) {
@@ -99,6 +130,10 @@
     if (enforcementTimer) {
       clearTimeout(enforcementTimer);
       enforcementTimer = null;
+    }
+    if (pendingReadyCleanup) {
+      pendingReadyCleanup();
+      pendingReadyCleanup = null;
     }
   }
 
@@ -252,13 +287,25 @@
 
     if (v.readyState !== undefined && v.readyState < 2) {
       try { v.defaultPlaybackRate = preferredSpeed; } catch (_) {}
+      if (pendingReadyCleanup) {
+        pendingReadyCleanup();
+        pendingReadyCleanup = null;
+      }
       const onReady = () => {
-        if (!isKilled && v.playbackRate !== preferredSpeed && (v.readyState === undefined || v.readyState >= 2)) {
+        if (pendingReadyCleanup) {
+          pendingReadyCleanup();
+          pendingReadyCleanup = null;
+        }
+        if (!isKilled && !checkAdActive() && !isNativeSpeedMenuOpen() && v.playbackRate !== preferredSpeed && (v.readyState === undefined || v.readyState >= 2)) {
           enforcePlaybackSpeed(v);
         }
       };
       v.addEventListener('canplay', onReady, { once: true, passive: true });
       v.addEventListener('playing', onReady, { once: true, passive: true });
+      pendingReadyCleanup = () => {
+        v.removeEventListener('canplay', onReady);
+        v.removeEventListener('playing', onReady);
+      };
       return;
     }
 
@@ -280,6 +327,7 @@
   function setPlaybackSpeed(rate, updateStorage = true) {
     if (isKilled || window.CineGlowKilled || !checkContextOrTeardown()) return;
     rate = Math.min(Math.max(Math.round(rate * 100) / 100, 0.1), 10.0);
+    hasUserAdjustedSpeed = true;
     currentSpeed = rate;
     preferredSpeed = rate;
     enforcedForVideoId = getCurrentVideoId();
@@ -731,11 +779,15 @@
     if (checkAdActive() || isApplyingSpeed) return;
 
     const isHoldTo2x = (isPointerDownOnVideo || Boolean(document.querySelector('.ytp-speedmaster-overlay, .ytp-speedmaster-label'))) && video.playbackRate === 2.0 && preferredSpeed !== 2.0;
-    if (isHoldTo2x) return;
+    if (isHoldTo2x) {
+      holdTo2xUntil = Date.now() + 1200;
+      return;
+    }
 
     const isHotkeyPress = (Date.now() - lastSpeedKeypressTime) < 600;
     const isNativeSettingsAction = (Date.now() - lastNativeSettingsClickTime) < 1200 || isNativeSpeedMenuOpen();
     const isAdTransition = (Date.now() - lastAdEndTime) < 1500 || checkAdActive();
+    const isHoldTo2xRelease = Date.now() < holdTo2xUntil;
     const vid = getCurrentVideoId();
 
     // Deterministic check: if we haven't enforced preferredSpeed on this video yet, YouTube's
@@ -747,13 +799,15 @@
         return;
       }
 
-      if ((isAdTransition || enforcedForVideoId !== vid) && !isHotkeyPress && !isNativeSettingsAction) {
+      if ((isAdTransition || isHoldTo2xRelease || enforcedForVideoId !== vid) && !isHotkeyPress && !isNativeSettingsAction) {
+        holdTo2xUntil = 0;
         enforcePlaybackSpeed(video);
         scheduleSpeedEnforcement(video);
         return;
       }
 
       clearEnforcementTimers();
+      hasUserAdjustedSpeed = true;
       currentSpeed = 1.0;
       preferredSpeed = 1.0;
       enforcedForVideoId = vid;
@@ -767,6 +821,7 @@
       clearEnforcementTimers();
     }
 
+    hasUserAdjustedSpeed = true;
     currentSpeed = video.playbackRate;
     preferredSpeed = video.playbackRate;
     enforcedForVideoId = vid;
@@ -951,7 +1006,7 @@
 
   safeStorageGet({ preferredSpeed: 1.0 }).then((stored) => {
     if (isKilled || !isContextValid()) return;
-    if (typeof stored?.preferredSpeed === 'number') {
+    if (!hasUserAdjustedSpeed && !storageDebounceTimer && typeof stored?.preferredSpeed === 'number') {
       if (stored.preferredSpeed > 10.0 || stored.preferredSpeed < 0.1) {
         preferredSpeed = 1.0;
         safeStorageSet({ preferredSpeed: 1.0 });

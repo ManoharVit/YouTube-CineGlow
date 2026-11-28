@@ -47,13 +47,27 @@
     }
 
     try {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const crop = (typeof window !== 'undefined') ? window.CineGlowCrop : null;
+      const topFrac = Math.max(0, Math.min(0.45, Number(crop?.top) || 0));
+      const bottomFrac = Math.max(0, Math.min(0.45, Number(crop?.bottom) || 0));
+      const leftFrac = Math.max(0, Math.min(0.45, Number(crop?.left) || 0));
+      const rightFrac = Math.max(0, Math.min(0.45, Number(crop?.right) || 0));
+
+      const sx = Math.round(vw * leftFrac);
+      const sy = Math.round(vh * topFrac);
+      const sw = Math.max(1, Math.round(vw * (1 - leftFrac - rightFrac)));
+      const sh = Math.max(1, Math.round(vh * (1 - topFrac - bottomFrac)));
+
       const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+      canvas.width = sw;
+      canvas.height = sh;
       const ctx = canvas.getContext('2d');
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
 
       canvas.toBlob((blob) => {
+        if (isKilled) return;
         if (!blob) {
           showToast('Screenshot failed (DRM protected stream)');
           return;
@@ -75,7 +89,7 @@
           setTimeout(() => {
             a.remove();
             URL.revokeObjectURL(url);
-          }, 250);
+          }, 1000);
           showToast(`Saved ${canvas.width}×${canvas.height} PNG`);
         } catch (cbErr) {
           console.error('[CineGlow Screenshot] Failed to save screenshot blob:', cbErr);
@@ -163,7 +177,7 @@
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const currentVideo = window.CineGlowPlayer?.video;
+      const currentVideo = window.CineGlowPlayer?.video || document.querySelector('#movie_player video.html5-main-video, video.html5-main-video, video');
       if (currentVideo) {
         takeScreenshot(currentVideo);
       }

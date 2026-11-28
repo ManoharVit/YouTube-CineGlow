@@ -14,6 +14,11 @@
   let lastScanAt = 0;
   let lastUnfocusedScan = 0;
   let isKilled = false;
+  let hasSettingsUpdate = false;
+
+  function isBlackBarWorkEnabled() {
+    return Boolean(settings.removeBlackBars || (settings.enabled && settings.screenXMode));
+  }
 
   const SCAN_WIDTH = 64;
   const SCAN_HEIGHT = 64;
@@ -65,10 +70,15 @@
     const overscanY = (topBar > 0 || bottomBar > 0) ? EDGE_OVERSCAN_RATIO : 0;
     const overscanX = (leftBar > 0 || rightBar > 0) ? EDGE_OVERSCAN_RATIO : 0;
 
-    let cropTop = topBar > 0 ? (topBar / height) + overscanY : 0;
-    let cropBottom = bottomBar > 0 ? (bottomBar / height) + overscanY : 0;
-    let cropLeft = leftBar > 0 ? (leftBar / width) + overscanX : 0;
-    let cropRight = rightBar > 0 ? (rightBar / width) + overscanX : 0;
+    const rawTop = topBar > 0 ? (topBar / height) : 0;
+    const rawBottom = bottomBar > 0 ? (bottomBar / height) : 0;
+    const rawLeft = leftBar > 0 ? (leftBar / width) : 0;
+    const rawRight = rightBar > 0 ? (rightBar / width) : 0;
+
+    let cropTop = rawTop > 0 ? (rawTop <= MAX_SINGLE_SIDE_CROP ? Math.min(MAX_SINGLE_SIDE_CROP, rawTop + overscanY) : rawTop + overscanY) : 0;
+    let cropBottom = rawBottom > 0 ? (rawBottom <= MAX_SINGLE_SIDE_CROP ? Math.min(MAX_SINGLE_SIDE_CROP, rawBottom + overscanY) : rawBottom + overscanY) : 0;
+    let cropLeft = rawLeft > 0 ? (rawLeft <= MAX_SINGLE_SIDE_CROP ? Math.min(MAX_SINGLE_SIDE_CROP, rawLeft + overscanX) : rawLeft + overscanX) : 0;
+    let cropRight = rawRight > 0 ? (rawRight <= MAX_SINGLE_SIDE_CROP ? Math.min(MAX_SINGLE_SIDE_CROP, rawRight + overscanX) : rawRight + overscanX) : 0;
 
     // Never crop all 4 edges into a miniature box when letterbox bars exist;
     // dark vertical vignettes in 21:9 cinema frames must not trim horizontal sides.
@@ -82,7 +92,7 @@
 
   function handleCropResult(result) {
     if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled)) return;
-    if (!video || (!settings.removeBlackBars && !settings.screenXMode)) return;
+    if (!video || !isBlackBarWorkEnabled()) return;
 
     if (
       result.cropTop > MAX_SINGLE_SIDE_CROP ||
@@ -292,7 +302,7 @@
 
   function scanFrame(now = (typeof Date !== 'undefined' ? Date.now() : performance.now())) {
     if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled)) return;
-    if ((!settings.removeBlackBars && !settings.screenXMode) || isAdShowing || !video || video.readyState < 2 || video.paused) return;
+    if (!isBlackBarWorkEnabled() || isAdShowing || !video || video.readyState < 2 || video.paused) return;
     if (typeof document !== 'undefined' && document.hidden) return;
 
     if (isUnfocusedDocument()) {
@@ -313,7 +323,7 @@
 
   function onVideoFrame(now) {
     rvfcId = 0;
-    if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled) || (!settings.removeBlackBars && !settings.screenXMode) || !video || isAdShowing) return;
+    if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled) || !isBlackBarWorkEnabled() || !video || isAdShowing) return;
     const currentTime = typeof Date !== 'undefined' ? Date.now() : now;
     const hasLockedCrop = Boolean(stableCrop.top || stableCrop.bottom || stableCrop.left || stableCrop.right);
     const minInterval = isUnfocusedDocument()
@@ -329,7 +339,7 @@
   }
 
   function startScanning() {
-    if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled) || (!settings.removeBlackBars && !settings.screenXMode) || !video) return;
+    if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled) || !isBlackBarWorkEnabled() || !video) return;
     if (typeof video.requestVideoFrameCallback === 'function') {
       if (!rvfcId) {
         rvfcId = video.requestVideoFrameCallback(onVideoFrame);
@@ -345,8 +355,8 @@
   function stopScanning() {
     if (rvfcId && video && typeof video.cancelVideoFrameCallback === 'function') {
       try { video.cancelVideoFrameCallback(rvfcId); } catch (_) {}
-      rvfcId = 0;
     }
+    rvfcId = 0;
     if (fallbackIntervalId) {
       clearInterval(fallbackIntervalId);
       fallbackIntervalId = 0;
@@ -360,7 +370,7 @@
     const isWatchPage = (typeof window !== 'undefined' && window.CineGlowPlayer)
       ? window.CineGlowPlayer.isWatchPage
       : (typeof location !== 'undefined' && location.pathname === '/watch');
-    if ((settings.removeBlackBars || settings.screenXMode) && isWatchPage && video && !isAdShowing) {
+    if (isBlackBarWorkEnabled() && isWatchPage && video && !isAdShowing) {
       if (stableCrop.top || stableCrop.bottom || stableCrop.left || stableCrop.right) {
         applyCrop(stableCrop, true);
       }
@@ -406,6 +416,7 @@
       }
     }
     if (changed) {
+      hasSettingsUpdate = true;
       syncScanningState();
     }
   };
@@ -416,7 +427,9 @@
   function teardownKillSwitch() {
     if (isKilled) return;
     isKilled = true;
+    settings.enabled = false;
     settings.removeBlackBars = false;
+    settings.screenXMode = false;
     if (typeof window !== 'undefined') {
       window.CineGlowKilled = true;
       window.CineGlowCrop = null;
@@ -478,7 +491,9 @@
           teardownKillSwitch();
           return;
         }
-        settings = { ...defaults, ...stored };
+        if (!hasSettingsUpdate) {
+          settings = { ...defaults, ...stored };
+        }
       }
     } catch (_) {}
 

@@ -999,4 +999,226 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
       assert.strictEqual(segs[0].end, 150);
     });
   });
+
+  describe('13. Opening Intro Segments, Hidden Live Badges & Cross-Script Coexistence', () => {
+    test('ignores hidden static .ytp-live-badge inside VOD .ytp-time-display in skip and fastforward modes', async () => {
+      loadSponsorSkip();
+      await new Promise(r => setTimeout(r, 15));
+
+      const timeDisplay = new MockElement('div', { class: 'ytp-time-display notranslate' });
+      const hiddenBadge = new MockElement('button', { class: 'ytp-live-badge ytp-button', disabled: 'true' });
+      hiddenBadge.style.display = 'none';
+      hiddenBadge.getBoundingClientRect = () => ({ top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 });
+      hiddenBadge.getClientRects = () => [];
+      timeDisplay.appendChild(hiddenBadge);
+      player.appendChild(timeDisplay);
+      env.elements.set('.ytp-live, .ytp-live-badge', hiddenBadge);
+
+      const api = globalThis.window.CineGlowSponsorBlock;
+      api.setSegments([
+        { id: 'open-sponsor-1', start: 0, end: 4.94, category: 'sponsor', actionType: 'skip' }
+      ]);
+
+      // Skip mode should still trigger despite hidden .ytp-live-badge in VOD player
+      video.currentTime = 0.0;
+      api.checkSegmentState();
+      assert.strictEqual(video.currentTime, 4.94, 'Hidden VOD .ytp-live-badge must not block opening auto-skip');
+
+      // Fast-forward mode should also trigger on another segment
+      api.settings.sponsorBlockMode = 'fastforward';
+      api.setSegments([
+        { id: 'mid-sponsor-2', start: 20, end: 35, category: 'sponsor', actionType: 'skip' }
+      ]);
+      video.currentTime = 22.0;
+      api.checkSegmentState();
+      assert.strictEqual(video.playbackRate, 16.0, 'Hidden VOD .ytp-live-badge must not block fast-forward');
+      assert.strictEqual(video.muted, true);
+    });
+
+    test('opening [0, 4.94] segment survives startup seeked at t=0 and triggers immediately on play/playing', async () => {
+      loadSponsorSkip();
+      await new Promise(r => setTimeout(r, 15));
+
+      const api = globalThis.window.CineGlowSponsorBlock;
+      video.paused = true;
+      video.currentTime = 0.0;
+      api.setSegments([
+        { id: 'open-0', start: 0, end: 4.94, category: 'sponsor', actionType: 'skip' },
+        { id: 'adjacent-1', start: 4.94, end: 15.0, category: 'selfpromo', actionType: 'skip' }
+      ]);
+
+      // YouTube fires initial startup/ad-exit seeked at t=0.05 while initializing playback
+      video.currentTime = 0.05;
+      video.seeking = false;
+      video.dispatchEvent(new Event('seeked'));
+
+      assert.strictEqual(api.getUnskippedSegments().has('open-0'), false, 'Startup seeked at t=0 must NOT lock out opening sponsor');
+
+      // Playback starts -> play/playing triggers immediate skip without waiting 4.94s
+      video.paused = false;
+      video.dispatchEvent(new Event('playing'));
+
+      assert.strictEqual(video.currentTime, 4.94, 'Must immediately auto-skip opening segment on playing event');
+
+      // Async Chrome seeked completion at 4.94 must NOT poison adjacent segment starting at 4.94
+      video.dispatchEvent(new Event('seeked'));
+      assert.strictEqual(api.getUnskippedSegments().has('adjacent-1'), false, 'Programmatic skip completion at boundary must not lock adjacent segment');
+      assert.strictEqual(video.currentTime, 15.0, 'Adjacent segment after 4.94 skips cleanly too');
+    });
+
+    test('opening [0, 4.94] fast-forward engages on playing and resists rate resets during sponsor', async () => {
+      loadSponsorSkip();
+      await new Promise(r => setTimeout(r, 15));
+
+      const api = globalThis.window.CineGlowSponsorBlock;
+      api.settings.sponsorBlockMode = 'fastforward';
+      video.paused = true;
+      video.muted = false;
+      video.playbackRate = 1.0;
+      video.currentTime = 0.0;
+      api.setSegments([
+        { id: 'open-ff', start: 0, end: 4.94, category: 'sponsor', actionType: 'skip' }
+      ]);
+
+      video.paused = false;
+      video.dispatchEvent(new Event('playing'));
+      assert.strictEqual(video.playbackRate, 16.0, 'Fast-forward must engage at 16x immediately when opening sponsor starts playing');
+      assert.strictEqual(video.muted, true);
+      assert.strictEqual(video.getAttribute('data-cineglow-sponsor-ff'), 'true');
+
+      // Simulated YouTube ABR/player rate reset to 1.0x during the sponsor segment
+      video.playbackRate = 1.0;
+      video.dispatchEvent(new Event('ratechange'));
+      assert.strictEqual(video.playbackRate, 16.0, 'Fast-forward must re-assert 16x if rate is externally reset mid-sponsor');
+
+      // Exiting sponsor segment cleans up 16x speed, audio, and attribute
+      video.currentTime = 5.2;
+      api.checkSegmentState();
+      assert.strictEqual(video.playbackRate, 1.0);
+      assert.strictEqual(video.muted, false);
+      assert.strictEqual(video.getAttribute('data-cineglow-sponsor-ff'), null);
+    });
+
+    test('manual timeline scrub into opening [0, 4.94] still respects user intent and stops fast-forward', async () => {
+      loadSponsorSkip();
+      await new Promise(r => setTimeout(r, 15));
+
+      const api = globalThis.window.CineGlowSponsorBlock;
+      api.settings.sponsorBlockMode = 'fastforward';
+      api.setSegments([
+        { id: 'open-scrub', start: 0, end: 4.94, category: 'sponsor', actionType: 'skip' }
+      ]);
+
+      video.currentTime = 0.5;
+      api.checkSegmentState();
+      assert.strictEqual(video.playbackRate, 16.0);
+
+      // User explicitly scrubs timeline back into [0, 4.94] via progress bar pointerdown
+      progressBar.dispatchEvent(new Event('pointerdown'));
+      video.currentTime = 0.2;
+      video.dispatchEvent(new Event('seeked'));
+      assert.strictEqual(api.getUnskippedSegments().has('open-scrub'), true, 'Pointer scrub on progress bar into [0, 4.94] must register unskipped segment');
+      assert.strictEqual(video.playbackRate, 1.0, 'Manual pointer scrub exits fast-forward so user can watch intro');
+    });
+
+    test('seeking back into [0, 4.94] after passing segment end registers unskipped segment even without pointer event', async () => {
+      loadSponsorSkip();
+      await new Promise(r => setTimeout(r, 15));
+
+      const api = globalThis.window.CineGlowSponsorBlock;
+      api.settings.sponsorBlockMode = 'fastforward';
+      api.setSegments([
+        { id: 'open-backtrack', start: 0, end: 4.94, category: 'sponsor', actionType: 'skip' }
+      ]);
+
+      // Advance past opening segment first
+      video.currentTime = 12.0;
+      api.checkSegmentState();
+
+      // Seek back near start after already watching past 4.94s
+      video.currentTime = 0.4;
+      video.dispatchEvent(new Event('seeked'));
+      assert.strictEqual(api.getUnskippedSegments().has('open-backtrack'), true, 'Backtrack into [0, 4.94] after passing end must register unskipped segment');
+      assert.strictEqual(video.playbackRate, 1.0);
+    });
+
+    test('Batch 2: transient API failure is not permanently cached, home/watch resets tracking, and A-B loop suppresses ping-pong', async () => {
+      let retryVidCalls = 0;
+      env.chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+        if (message.type === 'FETCH_SPONSOR_BLOCK') {
+          if (message.videoId === 'retryVid123') {
+            retryVidCalls++;
+            if (retryVidCalls === 1) {
+              sendResponse({ success: false, status: 503 });
+              return;
+            }
+          }
+          sendResponse({
+            success: true,
+            segments: [{ UUID: 'recovered-1', segment: [15, 25], category: 'sponsor', actionType: 'skip' }]
+          });
+        }
+      });
+      globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => [] });
+
+      loadSponsorSkip();
+      await new Promise(r => setTimeout(r, 20));
+      const api = globalThis.window.CineGlowSponsorBlock;
+
+      // Transient 503 must NOT cache empty array forever
+      const firstTry = await api.fetchSegments('retryVid123');
+      assert.deepStrictEqual(firstTry, []);
+      const secondTry = await api.fetchSegments('retryVid123');
+      assert.strictEqual(secondTry.length, 1, 'Transient 503 failure must not populate segmentCache with []');
+      assert.strictEqual(secondTry[0].id, 'recovered-1');
+
+      // Watch A -> Home (null) -> Watch A resets tracking so opening [0, 5] at t=0.3 is not treated as backtrack
+      api.setSegments([
+        { id: 'home-return-open', start: 0, end: 5, category: 'sponsor', actionType: 'skip' }
+      ]);
+      video.paused = false;
+      video.currentTime = 12;
+      api.checkSegmentState();
+
+      env.window.location.href = 'https://www.youtube.com/';
+      env.window.location.pathname = '/';
+      env.window.location.search = '';
+      if (globalThis.window.CineGlowPlayer) globalThis.window.CineGlowPlayer.videoId = null;
+      api.checkSegmentState();
+
+      env.window.location.href = 'https://www.youtube.com/watch?v=sponsorTest123';
+      env.window.location.pathname = '/watch';
+      env.window.location.search = '?v=sponsorTest123';
+      if (globalThis.window.CineGlowPlayer) globalThis.window.CineGlowPlayer.videoId = 'sponsorTest123';
+      video.currentTime = 0.3;
+      video.dispatchEvent(new Event('seeked'));
+      assert.strictEqual(api.getUnskippedSegments().has('home-return-open'), false, 'Returning from Home to same video must reset maxObservedPlaybackTime');
+
+      // Hyphenated Non-Sponsored exclusion check
+      assert.strictEqual(api.isSponsorTitle('Non-Sponsored Segment'), false);
+
+      // Coexistence with active A-B Loop: overlapping segment & A-B loop rewind must NOT conflict
+      let abPointA = 10;
+      let abPointB = 30;
+      let abLooping = true;
+      globalThis.window.CineGlowABLoop = {
+        getState: () => ({ pointA: abPointA, pointB: abPointB, isLooping: abLooping })
+      };
+
+      api.setSegments([
+        { id: 'overlap-seg', start: 15, end: 25, category: 'sponsor', actionType: 'skip' }
+      ]);
+      video.paused = false;
+      video.currentTime = 18;
+      api.checkSegmentState();
+      assert.strictEqual(video.currentTime, 18, 'SponsorBlock must yield while overlapping A-B Loop is active');
+
+      // Explicit A-B loop jump marker into segment must NOT mark segment as manually unskipped
+      abLooping = false;
+      globalThis.window.CineGlowAbLoopSeekTarget = { target: 16, expiresAt: Date.now() + 1500 };
+      video.currentTime = 16;
+      video.dispatchEvent(new Event('seeked'));
+      assert.strictEqual(api.getUnskippedSegments().has('overlap-seg'), false);
+    });
+  });
 });

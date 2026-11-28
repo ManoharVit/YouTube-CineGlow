@@ -53,14 +53,20 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     );
 
     // Verify third-party ad rules are scoped with initiatorDomains: ["youtube.com"] to avoid cross-site blocking (CG-FIND-02)
+    // and exclude studio/accounts/consent subdomains matching manifest exclude_matches
     const scopedRuleIds = [1, 2, 3, 4, 8, 11];
     for (const rule of rules) {
       if (scopedRuleIds.includes(rule.id)) {
         assert.ok(
           Array.isArray(rule.condition.initiatorDomains) && rule.condition.initiatorDomains.includes('youtube.com'),
-          `Rule ${rule.id} (${rule.condition.urlFilter}) must specify initiatorDomains: ["youtube.com"]`
+          `Rule ${rule.id} must scope initiatorDomains to ["youtube.com"]`
         );
       }
+      assert.deepStrictEqual(
+        rule.condition.excludedInitiatorDomains,
+        ['studio.youtube.com', 'accounts.youtube.com', 'consent.youtube.com'],
+        `Rule ${rule.id} must exclude excluded YouTube subdomains`
+      );
     }
 
     // Verify all rules have valid structure
@@ -833,6 +839,164 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       globalThis.window = origWin;
       globalThis.document = origDoc;
       globalThis.location = origLoc;
+    }
+  });
+
+  test('restoreFallbackState preserves 16x speed and mute when SponsorBlock fast-forward owns playback', async () => {
+    const player = new MockElement('div', { id: 'movie_player' });
+    const video = new MockVideoElement();
+    video.playbackRate = 16.0;
+    video.muted = true;
+    video.setAttribute('data-cineglow-sponsor-ff', 'true');
+    video.setAttribute('data-cineglow-ad-muted', 'true');
+
+    player.appendChild(video);
+    env.elements.set('#movie_player', player);
+    env.elements.set('video.html5-main-video', video);
+    env.elements.set('video', video);
+
+    const code = fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8');
+    new Function(code)();
+    await new Promise(r => setTimeout(r, 10));
+
+    globalThis.window.CineGlowAdBlock.cleanup();
+
+    assert.strictEqual(video.playbackRate, 16.0, 'AdBlock cleanup must not reset SponsorBlock 16x speed');
+    assert.strictEqual(video.muted, true, 'AdBlock cleanup must not unmute active SponsorBlock fast-forward');
+    assert.strictEqual(video.hasAttribute('data-cineglow-ad-muted'), false, 'Ad mute marker must still clear');
+  });
+
+  test('Batch 2: preserves native skip-button overlay containers and respects adblockEnabled=false & query-param URLs', async () => {
+    const mainWorldCode = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
+    const cssCode = fs.readFileSync(path.join(__dirname, '../content/content.css'), 'utf8');
+
+    // Never hide or delete native skip button containers (.ytp-ad-player-overlay / .ytp-ad-player-overlay-layout / .ytp-ad-preview-container)
+    assert.strictEqual(mainWorldCode.includes('.ytp-ad-player-overlay,'), false, 'main-world.js must not delete .ytp-ad-player-overlay');
+    assert.strictEqual(mainWorldCode.includes('.ytp-ad-player-overlay-layout'), false, 'main-world.js must not delete .ytp-ad-player-overlay-layout');
+    assert.strictEqual(cssCode.includes('.ytp-ad-player-overlay,'), false, 'content.css must not hide .ytp-ad-player-overlay');
+    assert.strictEqual(cssCode.includes('.ytp-ad-player-overlay-layout,'), false, 'content.css must not hide .ytp-ad-player-overlay-layout');
+
+    let upstreamCalls = 0;
+    const origFetch = env.window.fetch;
+    const origWin = globalThis.window;
+    const origDoc = globalThis.document;
+    const origLoc = globalThis.location;
+
+    const fakePlayer = new MockElement('div', { id: 'movie_player' });
+    let playerRateCalls = [];
+    fakePlayer.setPlaybackRate = (r) => { playerRateCalls.push(r); };
+    fakePlayer.getPlaybackRate = () => 1.0;
+    const video = new MockVideoElement();
+    video.playbackRate = 1.0;
+    fakePlayer.appendChild(video);
+    env.elements.set('#movie_player', fakePlayer);
+    env.elements.set('video.html5-main-video', video);
+    env.elements.set('#movie_player video.html5-main-video', video);
+    env.elements.set('video', video);
+
+    env.window.fetch = async () => {
+      upstreamCalls++;
+      return { ok: true, text: async () => '{}' };
+    };
+    env.window.Response = class MockResponse {
+      constructor(body, init) { this.body = body; this.init = init; }
+      async text() { return this.body; }
+    };
+
+    try {
+      globalThis.window = env.window;
+      globalThis.document = env.document;
+      globalThis.location = env.window.location;
+
+      new Function(mainWorldCode)();
+
+      // Benign watch/search URL mentioning doubleclick.net in query must NOT be blocked
+      await env.window.fetch('https://www.youtube.com/watch?v=abc123&q=doubleclick.net');
+      assert.strictEqual(upstreamCalls, 1, 'Watch URL with doubleclick.net in query param must not be blocked');
+
+      // Disabling AdBlock makes ad globals writable/transparent and unblocks ad endpoints
+      env.window.dispatchEvent(Object.assign(new Event('message'), {
+        source: env.window,
+        origin: 'https://www.youtube.com',
+        data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled: false }
+      }));
+
+      env.window.adBlocksFound = 3;
+      assert.strictEqual(env.window.adBlocksFound, 3, 'adBlocksFound must restore pass-through when adBlockEnabled is false');
+
+      await env.window.fetch('https://doubleclick.net/pagead/ads');
+      assert.strictEqual(upstreamCalls, 2, 'Ad fetch must pass through when adBlockEnabled is false');
+
+      // Speeds > 2.0x must NOT invoke player.setPlaybackRate() so native YouTube clamp cannot snap back to 2.0x
+      env.window.dispatchEvent(Object.assign(new Event('message'), {
+        source: env.window,
+        origin: 'https://www.youtube.com',
+        data: { type: 'CINEGLOW_SET_PREFERRED_SPEED', speed: 3.5 }
+      }));
+      assert.deepStrictEqual(playerRateCalls, [], 'player.setPlaybackRate must NOT be called for speeds > 2.0');
+      assert.strictEqual(video.playbackRate, 3.5);
+
+      env.window.dispatchEvent(Object.assign(new Event('message'), {
+        source: env.window,
+        origin: 'https://www.youtube.com',
+        data: { type: 'CINEGLOW_SET_PREFERRED_SPEED', speed: 1.5 }
+      }));
+      assert.deepStrictEqual(playerRateCalls, [1.5], 'player.setPlaybackRate must still be called for speeds in 0.25..2.0');
+    } finally {
+      globalThis.window.dispatchEvent(new Event('cineglow:kill-switch'));
+      env.window.fetch = origFetch;
+      globalThis.window = origWin;
+      globalThis.document = origDoc;
+      globalThis.location = origLoc;
+    }
+  });
+
+  test('Batch 2: smart-pause pauses in app mode when IFRAME (live chat) lost window focus and sets coordination attr', async () => {
+    const video = new MockVideoElement();
+    video.paused = false;
+    video.play = async () => { video.paused = false; };
+    video.pause = () => { video.paused = true; };
+
+    let focused = true;
+    globalThis.document.hasFocus = () => focused;
+    const iframe = new MockElement('iframe');
+    Object.defineProperty(globalThis.document, 'activeElement', {
+      configurable: true,
+      get: () => iframe
+    });
+
+    globalThis.window.CineGlowPlayer = new (class extends EventTarget {
+      constructor() {
+        super();
+        this.video = video;
+        this.videoId = 'spVid1';
+        this.isAdShowing = false;
+        this.isPiP = false;
+      }
+    })();
+
+    await env.chrome.storage.sync.set({ autoPauseMode: 'app' });
+    new Function(fs.readFileSync(path.join(__dirname, '../content/smart-pause.js'), 'utf8'))();
+    await new Promise(r => setTimeout(r, 15));
+
+    try {
+      // Focused inside browser while typing in Live Chat iframe -> must NOT pause
+      assert.strictEqual(video.paused, false, 'Must not pause while document.hasFocus() is true inside iframe');
+
+      // Alt-Tab away while iframe still had activeElement -> MUST pause and mark coordination attribute
+      focused = false;
+      globalThis.window.dispatchEvent(new Event('blur'));
+      await new Promise(r => setTimeout(r, 180));
+      assert.strictEqual(video.paused, true, 'Must pause when document.hasFocus() becomes false even if activeElement is IFRAME');
+      assert.strictEqual(globalThis.document.documentElement.getAttribute('data-cineglow-auto-paused'), 'true');
+
+      // Returning focus clears attribute and resumes
+      focused = true;
+      globalThis.window.dispatchEvent(new Event('focus'));
+      assert.strictEqual(video.paused, false);
+      assert.strictEqual(globalThis.document.documentElement.getAttribute('data-cineglow-auto-paused'), null);
+    } finally {
+      globalThis.window.dispatchEvent(new Event('cineglow:kill-switch'));
     }
   });
 });

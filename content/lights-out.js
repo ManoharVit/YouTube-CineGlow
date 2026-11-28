@@ -12,6 +12,7 @@
   let isHoverRevealed = false;
   let idleTimeout = null;
   let lastRevealHeartbeat = 0;
+  let hasExplicitSync = false;
 
   const IDLE_DELAY_MS = 2500;
 
@@ -24,13 +25,51 @@
     const isPlaying = video ? (!video.paused && !video.ended) : false;
     const isEnabled = Boolean(settings.lightsOut) && isWatchPage();
     const shouldDim = isEnabled && isPlaying && !isHoverRevealed;
+    const opacityVal = settings.lightsOutOpacity !== undefined ? Number(settings.lightsOutOpacity) : 95;
+    const dimVal = Math.max(0, Math.min(1, (100 - opacityVal) / 100));
 
     document.documentElement.classList.toggle('aura-lights-out', isEnabled);
     document.documentElement.classList.toggle('aura-lights-out-active', shouldDim);
+    document.documentElement.classList.toggle('aura-lights-out-zero', Boolean(shouldDim && dimVal <= 0.001));
 
-    const opacityVal = settings.lightsOutOpacity !== undefined ? Number(settings.lightsOutOpacity) : 95;
-    const dimVal = Math.max(0, Math.min(1, (100 - opacityVal) / 100));
-    document.documentElement.style?.setProperty('--cineglow-dim-opacity', String(Number(dimVal.toFixed(2))));
+    if (isEnabled) {
+      document.documentElement.style?.setProperty('--cineglow-dim-opacity', String(Number(dimVal.toFixed(2))));
+    } else {
+      document.documentElement.style?.removeProperty('--cineglow-dim-opacity');
+    }
+  }
+
+  function scheduleIdleRelock() {
+    clearTimeout(idleTimeout);
+    idleTimeout = setTimeout(() => {
+      const el = document.activeElement;
+      const playerEl = window.CineGlowPlayer?.player || document.getElementById('movie_player');
+      const isEditingOutsidePlayer = Boolean(
+        el &&
+        (!playerEl || !playerEl.contains?.(el)) &&
+        (el.tagName?.toLowerCase() === 'input' || el.tagName?.toLowerCase() === 'textarea' || el.isContentEditable || el.getAttribute?.('role') === 'textbox')
+      );
+      if (isEditingOutsidePlayer) {
+        scheduleIdleRelock();
+        return;
+      }
+      isHoverRevealed = false;
+      updateLightsOutClasses();
+    }, IDLE_DELAY_MS);
+    if (typeof idleTimeout?.unref === 'function') idleTimeout.unref();
+  }
+
+  function handleFocusIn(e) {
+    if (isKilled || !settings.lightsOut || !isWatchPage()) return;
+    const playerEl = window.CineGlowPlayer?.player || document.getElementById('movie_player');
+    const target = e?.target;
+    if (target && (!playerEl || !playerEl.contains?.(target))) {
+      if (!isHoverRevealed) {
+        isHoverRevealed = true;
+        updateLightsOutClasses();
+      }
+      scheduleIdleRelock();
+    }
   }
 
   function handleMouseMove(e) {
@@ -55,17 +94,13 @@
         isHoverRevealed = true;
         updateLightsOutClasses();
       }
-      clearTimeout(idleTimeout);
-      idleTimeout = setTimeout(() => {
-        isHoverRevealed = false;
-        updateLightsOutClasses();
-      }, IDLE_DELAY_MS);
-      if (typeof idleTimeout?.unref === 'function') idleTimeout.unref();
+      scheduleIdleRelock();
     }
   }
 
   function toggleLightsOut() {
     if (isKilled) return;
+    hasExplicitSync = true;
     settings.lightsOut = !settings.lightsOut;
     chrome.storage?.sync?.set({ lightsOut: settings.lightsOut }).catch(() => {});
     updateLightsOutClasses();
@@ -127,6 +162,7 @@
       }
     }
     if (changed) {
+      hasExplicitSync = true;
       updateLightsOutClasses();
     }
   };
@@ -141,9 +177,10 @@
     chrome.storage?.onChanged?.removeListener(handleStorageChange);
     window.CineGlowPlayer?.removeEventListener?.('state-change', onPlayerStateChange);
     window.removeEventListener('mousemove', handleMouseMove);
+    window.removeEventListener('focusin', handleFocusIn);
     window.removeEventListener('keydown', onKeyDown);
 
-    document.documentElement.classList.remove('aura-lights-out', 'aura-lights-out-active');
+    document.documentElement.classList.remove('aura-lights-out', 'aura-lights-out-active', 'aura-lights-out-zero');
     document.documentElement.style?.removeProperty('--cineglow-dim-opacity');
 
     if (video) {
@@ -155,6 +192,7 @@
   }
 
   window.addEventListener('mousemove', handleMouseMove, { passive: true });
+  window.addEventListener('focusin', handleFocusIn, { passive: true });
   window.addEventListener('keydown', onKeyDown, { passive: false });
 
   if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage?.addListener) {
@@ -201,7 +239,9 @@
         teardownKillSwitch();
         return;
       }
-      settings = { ...defaults, ...stored };
+      if (!hasExplicitSync) {
+        settings = { ...defaults, ...stored };
+      }
     } catch (_) {}
     updateLightsOutClasses();
   }

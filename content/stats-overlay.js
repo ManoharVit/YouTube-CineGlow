@@ -661,8 +661,11 @@
     }
   }
 
+  let monitoringPausedByHidden = false;
+
   function startMonitoring() {
     if (isKilled || window.CineGlowKilled) return;
+    monitoringPausedByHidden = false;
     if (updateInterval) clearInterval(updateInterval);
     if (rafLoopId) cancelAnimationFrame(rafLoopId);
     if (probeRafId) cancelAnimationFrame(probeRafId);
@@ -674,10 +677,11 @@
     }
     if (!isGraphCollapsed && !document.hidden) {
       rafLoopId = requestAnimationFrame(statsLoop);
-    } else {
+    } else if (!document.hidden) {
       probeDisplayRefreshRate();
     }
     updateInterval = setInterval(updateStats, 1000);
+    if (typeof updateInterval?.unref === 'function') updateInterval.unref();
     updateStats();
   }
 
@@ -701,22 +705,32 @@
   }
 
   const handleVisibilityChange = () => {
-    if (isKilled || !settings.statsEnabled || !updateInterval) return;
-    if (!document.hidden) {
-      lastTime = performance.now();
-      rvfcFrames = 0;
-      displayFrames = 0;
-      lastDisplayFrames = 0;
-      if (useRvfc && video && !rvfcId) {
-        rvfcId = video.requestVideoFrameCallback(onRvfc);
+    if (isKilled || !settings.statsEnabled) return;
+    if (document.hidden) {
+      if (updateInterval) {
+        monitoringPausedByHidden = true;
+        stopMonitoring();
       }
-      if (!isGraphCollapsed && !rafLoopId) {
-        rafLoopId = requestAnimationFrame(statsLoop);
-      } else if (isGraphCollapsed) {
-        probeDisplayRefreshRate();
-      }
-      updateStats();
+      return;
     }
+    if (monitoringPausedByHidden && window.CineGlowPlayer?.isWatchPage && video) {
+      startMonitoring();
+      return;
+    }
+    if (!updateInterval) return;
+    lastTime = performance.now();
+    rvfcFrames = 0;
+    displayFrames = 0;
+    lastDisplayFrames = 0;
+    if (useRvfc && video && !rvfcId) {
+      rvfcId = video.requestVideoFrameCallback(onRvfc);
+    }
+    if (!isGraphCollapsed && !rafLoopId) {
+      rafLoopId = requestAnimationFrame(statsLoop);
+    } else if (isGraphCollapsed) {
+      probeDisplayRefreshRate();
+    }
+    updateStats();
   };
   document.addEventListener('visibilitychange', handleVisibilityChange);
 
@@ -896,9 +910,9 @@
       refs.netSpeedBadge.className = `aura-stat-badge ${speedClass}`;
     }
 
-    let videoCodec = 'AVC';
-    let audioCodec = 'AAC';
-    let audioSubtitle = 'Stereo • 48 kHz';
+    let videoCodec = '--';
+    let audioCodec = '--';
+    let audioSubtitle = '--';
     if (nerdStats?.codecs) {
       const parts = String(nerdStats.codecs).toLowerCase().split('/');
       const vPart = parts[0] || '';
@@ -908,10 +922,16 @@
         videoCodec = 'AV1';
       } else if (vPart.includes('vp09') || vPart.includes('vp9')) {
         videoCodec = 'VP9';
+      } else if (vPart.includes('vp08') || vPart.includes('vp8')) {
+        videoCodec = 'VP8';
+      } else if (vPart.includes('hev1') || vPart.includes('hvc1') || vPart.includes('hevc')) {
+        videoCodec = 'HEVC';
       } else if (vPart.includes('avc') || vPart.includes('h264')) {
         videoCodec = 'AVC';
       }
 
+      audioCodec = 'AAC';
+      audioSubtitle = 'Stereo • 48 kHz';
       if (aPart.includes('opus')) {
         audioCodec = 'Opus';
         audioSubtitle = 'Stereo • 48 kHz';
@@ -1013,8 +1033,14 @@
     } else if (bufferAhead > 1) {
       bufferBadge = 'LOW';
       bufferClass = 'aura-badge-amber';
+    } else if (video?.ended) {
+      bufferBadge = 'ENDED';
+      bufferClass = 'aura-badge-blue';
+    } else if (video?.paused) {
+      bufferBadge = 'PAUSED';
+      bufferClass = 'aura-badge-blue';
     } else {
-      bufferBadge = video?.paused ? 'PAUSED' : 'STALL';
+      bufferBadge = 'STALL';
       bufferClass = 'aura-badge-red';
     }
 
@@ -1226,13 +1252,36 @@
   };
   chrome.storage?.onChanged?.addListener(handleStorageChange);
 
+  const onPlayerStateChange = (e) => {
+    if (isKilled) return;
+    const state = e.detail;
+    if (!state.isWatchPage) {
+      monitoringPausedByHidden = false;
+      stopMonitoring();
+      video = null;
+      applyState();
+      return;
+    }
+
+    if (video !== state.video) {
+      stopMonitoring();
+      video = state.video;
+      applyState();
+    } else {
+      applyState();
+      if (settings.statsEnabled) updateStats();
+    }
+  };
+
   function teardownKillSwitch() {
     if (isKilled) return;
     isKilled = true;
     settings.statsEnabled = false;
+    monitoringPausedByHidden = false;
     window.CineGlowKilled = true;
 
     chrome.storage?.onChanged?.removeListener(handleStorageChange);
+    window.CineGlowPlayer?.removeEventListener?.('state-change', onPlayerStateChange);
     window.removeEventListener('message', handleStatsMessage);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
     stopMonitoring();
@@ -1274,25 +1323,7 @@
       applyState();
     }
 
-    window.CineGlowPlayer.addEventListener('state-change', (e) => {
-      if (isKilled) return;
-      const state = e.detail;
-      if (!state.isWatchPage) {
-        stopMonitoring();
-        video = null;
-        applyState();
-        return;
-      }
-
-      if (video !== state.video) {
-        stopMonitoring();
-        video = state.video;
-        applyState();
-      } else {
-        applyState();
-        if (settings.statsEnabled) updateStats();
-      }
-    });
+    window.CineGlowPlayer.addEventListener('state-change', onPlayerStateChange);
   }
 
   async function loadSettings() {

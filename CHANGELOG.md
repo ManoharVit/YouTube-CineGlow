@@ -5,20 +5,26 @@ The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ---
 
-## [3.0.0] — 2026-11-26
+## [3.0.0] — 2026-11-28
 
-Major release hardening the extension core, accessibility, defaults, and release architecture:
+Major release introducing ScreenX Mode, SponsorBlock, live popup tinting, Hide AI Videos, UI/default refinements, MV3 security hardening, and real-Chromium QA automation (consolidating all post-`v2.4.0` updates):
 
-### Changed & Improved
-- **Audio Normalizer enabled by default**: Smooth loudness normalization (`audioNormalizer: true`) now activates out of the box alongside ScreenX ambient glow.
-- **Info Card Teaser Suppression**: Enabling **Hide End Screens** (`hideEndCards`) now also hides YouTube's top-right info card teasers and cue buttons (`.ytp-cards-teaser`, `.ytp-cards-button`).
-- **Popup Accessibility & Styling**: Rebuilt tab semantics (`tablist`/`tabpanel`), numeric input labels/controls, speed display toggling (`<button>`), and unified CSS spacing/danger design tokens (`--space-*`, `--danger-*`).
-- **Core Reliability & Security Hardening (Tiers 1–3)**:
-  - Guarded Canvas 2D contexts, `findVideo()` lookup in popup edge sampling, and `smoothness` fallback defaults in `content/content.js`.
-  - Wrapped policy-state checks in error handlers, centralized sender authorization (`authorizeApiMessage`), validated YouTube video IDs (`/^[a-zA-Z0-9_-]{11}$/`), and serialized LRU annotation cache updates in `background/background.js`.
-  - Hardened exponential backoff parameter sanitization, `Retry-After` parsing, `AbortSignal` forwarding, and narrowed network error retries in `shared/network-backoff.js`.
-  - Added URL object parsing in page-context `fetch` interception, `WeakSet` cycle guards, writable XHR mock handling, isolated 16x ad fast-forward state, and identity-checked teardown in `content/main-world.js`.
-  - Hardened helper tooling (`tools/test-local.sh` with `set -euo pipefail`, Python media scripts, and demo/docs HTML semantics).
+### Added & Improved
+- **ScreenX Mode (`screenXMode: true` default) & Dark Cinema Watch Theme**: 4-sided frame edge extrusion (`640×360` canvas, calibrated `16px` blur, perimeter band sampling, and multi-stop radial mask) paired with readable translucent header/filter chips, playlist panels, and owner/action controls even on YouTube Light Theme.
+- **Live-Tinted Popup UI & Offline Typography**: Rebuilt `Glow | Video | Audio | Tools` tabs (`tablist`/`tabpanel`), live 4-edge frame tinting via a `willReadFrequently` offscreen canvas, bundled offline `.woff2` fonts (`Bricolage Grotesque` & `Noto Emoji` in `icons/fonts/`), inline A-B Looper shortcut guide, unified CSS design tokens, reordered `Video` subsections (`Framing & Focus`, `Picture Filters`, `Playback & Quality`, `Codec Blockers`), `Lock Video Quality` + `Resolution` naming, `PiP Glow`, `Reset Glow`, and `Restore Annotations`.
+- **Volume Normalizer Default ON & Audio/Speed Hardening**: Enabled `audioNormalizer: true` out of the box with lazy `AudioContext` initialization, `+9 dB` compressor makeup gain, emergency DSP-bypass kill-switch, and speed-button event isolation, double-click/badge `1.0×` reset, and SPA/ad speed persistence.
+- **SponsorBlock & Chapter Skipping (`sponsorBlockEnabled: true` default)**: Client-side skipping (`Auto-skip` or `16× Fast-forward`) for sponsored, self-promo, and interaction segments (`sponsor.ajay.app`), timeline markers, Undo support, and native YouTube chapter fallback.
+- **Opt-In `Hide AI Videos` (`hideAiVideos: false` default, Testing Phase)**: Official-disclosure filter across Home/Search/Shorts feeds (`ytd-reel-item-renderer`, `ytm-shorts-lockup-view-model`, `ytm-shorts-lockup-view-model-v2`) and Watch pages (`Skip to Next` / `Watch Anyway`), with throttled `MutationObserver` infinite-scroll re-queries, sidebar isolation, and guarded overlay updates preventing DOM mutation loops.
+- **Opt-In `Lock Video Quality` (`qualityEnabled: false` default)**: Respects YouTube's native quality selection out of the box while allowing one-click locking (`preferredQuality`) or enterprise MDM enforcement (`ForceDefaultQuality`).
+- **End Screens, Shorts, Dislikes, Auto-Crop & A-B Looper Refinements**: `Hide End Screens` suppresses `.ytp-cards-teaser`/`.ytp-cards-button` overlays while AdBlock preserves creator info cards when disabled and clears anti-adblock scrims; `Hide Shorts` adds `MutationObserver` fallback and exact `/shorts` route matching; `Return Dislikes` tracks active video IDs across recycled Shorts nodes; `Auto-Crop Black Bars` uses `clipPath`, watermark/subtitle tolerance, 4-edge anti-miniature guard, 2-frame release, ~6s unfocused lock, and `canplay` autoplay recovery; `Lights Out Mode` defaults to `95%`.
+- **Core Security, MV3 Hardening & Automated QA**: `manifest.json` `exclude_matches` (`studio`/`accounts`/`consent`), `icons/icon-32.png`, centralized `authorizeApiMessage`, video ID validation, serialized LRU annotation cache, `AbortSignal`-aware backoff (`shared/network-backoff.js`), URL-parsed `fetch` hook, `WeakSet` cycle guards, identity-checked `main-world.js` teardown, `493` automated tests across `91` suites (`npm test`), static lint (`npm run lint`), `21`-case Hide-AI eval gate (`npm run eval:hide-ai`), size budget (`npm run check:size`), real-Chromium SPA E2E smoke test (`npm run test:e2e`), and GitHub PR/Nightly workflows.
+
+## [2.4.0] — 2026-11-12
+
+- **Interactive A-B Section Looper (`content/ab-loop.js`)**: Loop any segment (`[` Set A, `]` Set B, `\` Toggle, `Esc`/`Backspace` Clear) via Shadow DOM HUD and timeline overlay.
+- **Cinema Lights Out Dimmer (`content/lights-out.js`)**: Dims surrounding watch-page UI (`Shift+D`, dimming slider, smart hover-to-reveal).
+- **Recording Audio Indicator**: Displays `AUDIO` or `NO AUDIO` alongside active format and frame rate.
+- **Theater Hover Header & Brave-Grade AdBlock / CSP-Safe Black-Bar Scanner**: Auto-hiding masthead in Clean Theater Mode, deep ad-payload pruning, updated DNR rules, Blob worker removed from `content/blackbar.js`, and `tools/test-local.sh`.
 
 ## [2.3.0] — 2026-11-11
 

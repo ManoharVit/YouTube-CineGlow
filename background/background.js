@@ -24,20 +24,39 @@ let policyState = {
   thirdPartyAPIsDisabled: false
 };
 let hydrationPromise = null;
+let hasHydratedPolicyState = false;
+const managedChangedKeys = new Set();
+
+function persistPolicyStateToSession() {
+  if (!hasHydratedPolicyState) return;
+  try {
+    if (chrome.storage?.session) {
+      chrome.storage.session.set({ auraPolicyState: policyState })?.catch?.(() => {});
+    }
+  } catch (_) {}
+}
 
 async function getPolicyState() {
+  if (hasHydratedPolicyState) {
+    return policyState;
+  }
   if (!hydrationPromise) {
     hydrationPromise = (async () => {
       try {
         if (chrome.storage?.session) {
           const cached = await chrome.storage.session.get('auraPolicyState');
           if (cached?.auraPolicyState) {
-            policyState = { ...policyState, ...cached.auraPolicyState };
-            return policyState;
+            policyState = {
+              killSwitchActive: Boolean(managedChangedKeys.has('KillSwitch') ? policyState.killSwitchActive : cached.auraPolicyState.killSwitchActive),
+              adBlockPolicyDisabled: Boolean(managedChangedKeys.has('DisableAdBlock') ? policyState.adBlockPolicyDisabled : cached.auraPolicyState.adBlockPolicyDisabled),
+              thirdPartyAPIsDisabled: Boolean(managedChangedKeys.has('DisableThirdPartyAPIs') ? policyState.thirdPartyAPIsDisabled : cached.auraPolicyState.thirdPartyAPIsDisabled)
+            };
           }
         }
       } catch (_) {}
-      await syncPolicies();
+      await syncPolicies({ skipCodecUpdate: true });
+      hasHydratedPolicyState = true;
+      persistPolicyStateToSession();
       return policyState;
     })().finally(() => {
       hydrationPromise = null;
@@ -48,27 +67,35 @@ async function getPolicyState() {
 
 function savePolicyState(nextState) {
   policyState = { ...policyState, ...nextState };
+  persistPolicyStateToSession();
+}
+
+function setAdblockRulesetEnabled(enable) {
   try {
-    if (chrome.storage?.session) {
-      chrome.storage.session.set({ auraPolicyState: policyState })?.catch?.(() => {});
+    const res = chrome.declarativeNetRequest?.updateEnabledRulesets({
+      enableRulesetIds: enable ? ['adblock_rules'] : [],
+      disableRulesetIds: enable ? [] : ['adblock_rules']
+    });
+    if (res && typeof res.catch === 'function') {
+      res.catch((err) => {
+        console.error('[Aura] Failed to update rulesets:', err);
+      });
     }
-  } catch (_) {}
+    return res;
+  } catch (err) {
+    console.error('[Aura] Failed to update rulesets:', err);
+    return null;
+  }
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'sync' && 'adblockEnabled' in changes) {
     const userPref = changes.adblockEnabled.newValue ?? true;
-    const isEnabled = userPref && !policyState.adBlockPolicyDisabled && !policyState.killSwitchActive;
-    try {
-      chrome.declarativeNetRequest?.updateEnabledRulesets({
-        enableRulesetIds: isEnabled ? ['adblock_rules'] : [],
-        disableRulesetIds: isEnabled ? [] : ['adblock_rules']
-      })?.catch?.((err) => {
-        console.error('[Aura] Failed to update rulesets:', err);
-      });
-    } catch (err) {
-      console.error('[Aura] Failed to update rulesets:', err);
-    }
+    return (async () => {
+      await getPolicyState();
+      const isEnabled = Boolean(userPref) && !policyState.adBlockPolicyDisabled && !policyState.killSwitchActive;
+      await setAdblockRulesetEnabled(isEnabled);
+    })();
   }
 
   if (area === 'sync' && ('blockAV1' in changes || 'blockVP9' in changes || 'block60fps' in changes)) {
@@ -77,39 +104,48 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
   if (area === 'managed') {
     if ('DisableThirdPartyAPIs' in changes) {
+      managedChangedKeys.add('DisableThirdPartyAPIs');
       savePolicyState({ thirdPartyAPIsDisabled: changes.DisableThirdPartyAPIs.newValue === true });
     }
     if ('KillSwitch' in changes) {
+      managedChangedKeys.add('KillSwitch');
       if (changes.KillSwitch.newValue === true) {
-        activateKillSwitch('Managed Policy KillSwitch activated via storage.onChanged');
-      } else if (policyState.killSwitchActive) {
-        deactivateKillSwitch();
+        return activateKillSwitch('Managed Policy KillSwitch activated via storage.onChanged');
       }
+      return (async () => {
+        await getPolicyState();
+        let localKilled = false;
+        try {
+          const local = await chrome.storage?.local?.get('auraKillSwitchActive').catch(() => null);
+          localKilled = local?.auraKillSwitchActive === true;
+        } catch (_) {}
+        if (policyState.killSwitchActive || localKilled) {
+          await deactivateKillSwitch();
+        }
+      })();
     }
     if ('DisableAdBlock' in changes) {
+      managedChangedKeys.add('DisableAdBlock');
       const disabled = changes.DisableAdBlock.newValue === true;
       savePolicyState({ adBlockPolicyDisabled: disabled });
-      try {
-        if (disabled || policyState.killSwitchActive) {
-          chrome.declarativeNetRequest?.updateEnabledRulesets({
-            disableRulesetIds: ['adblock_rules']
-          })?.catch?.(() => {});
-        } else {
-          (async () => {
-            try {
-              const { adblockEnabled = true } = await chrome.storage.sync.get('adblockEnabled');
-              if (adblockEnabled) {
-                await chrome.declarativeNetRequest?.updateEnabledRulesets({
-                  enableRulesetIds: ['adblock_rules']
-                });
-              }
-            } catch (err) {
-              console.error('[Aura] Failed to re-enable adblock ruleset:', err);
+      if (disabled || policyState.killSwitchActive) {
+        setAdblockRulesetEnabled(false);
+      } else {
+        return (async () => {
+          await getPolicyState();
+          if (policyState.adBlockPolicyDisabled || policyState.killSwitchActive) {
+            await setAdblockRulesetEnabled(false);
+            return;
+          }
+          try {
+            const { adblockEnabled = true } = await chrome.storage.sync.get('adblockEnabled');
+            if (adblockEnabled && !policyState.adBlockPolicyDisabled && !policyState.killSwitchActive) {
+              await setAdblockRulesetEnabled(true);
             }
-          })();
-        }
-      } catch (err) {
-        console.error('[Aura] Failed to apply DisableAdBlock managed policy:', err);
+          } catch (err) {
+            console.error('[Aura] Failed to re-enable adblock ruleset:', err);
+          }
+        })();
       }
     }
   }
@@ -179,23 +215,35 @@ async function activateKillSwitch(reason = 'Managed Policy KillSwitch activated'
 
 // Chrome tabs.onUpdated only takes 1 argument (callback); filter URL inside callback
 if (chrome.tabs?.onUpdated?.addListener) {
-  chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.status !== 'loading' && changeInfo.status !== 'complete') return;
-    if (!tab?.url || !/^https:\/\/([^/]+\.)?youtube\.com\//i.test(tab.url)) return;
+    if (tab?.url && !isAllowedYouTubeUrl(tab.url)) return;
 
-    const state = await getPolicyState();
-    if (!state.killSwitchActive) return;
+    const sendKill = () => {
+      try {
+        const p = chrome.tabs.sendMessage(tabId, {
+          type: 'AURA_EMERGENCY_KILL_SWITCH',
+          reason: 'Emergency KillSwitch active on updated tab',
+          timestamp: Date.now()
+        });
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (_) {}
+    };
 
-    chrome.tabs.sendMessage(tabId, {
-      type: 'AURA_EMERGENCY_KILL_SWITCH',
-      reason: 'Emergency KillSwitch active on updated tab',
-      timestamp: Date.now()
-    }).catch(() => {});
+    if (policyState.killSwitchActive) {
+      sendKill();
+      return;
+    }
+
+    if (!hasHydratedPolicyState) {
+      return getPolicyState().then((state) => {
+        if (state.killSwitchActive) sendKill();
+      }).catch(() => {});
+    }
   });
 }
 
-async function deactivateKillSwitch() {
-  if (!policyState.killSwitchActive) return;
+async function deactivateKillSwitch(options = {}) {
   savePolicyState({ killSwitchActive: false });
   console.info('[Aura Emergency] Kill-switch deactivated by managed policy');
 
@@ -203,18 +251,18 @@ async function deactivateKillSwitch() {
     await chrome.storage?.local?.set({ auraKillSwitchActive: false });
   } catch (_) {}
 
-  updateCodecBlockers();
+  if (!options.skipCodecUpdate) {
+    updateCodecBlockers();
+  }
   try {
     const { adblockEnabled = true } = await chrome.storage.sync.get('adblockEnabled');
-    if (adblockEnabled && !policyState.adBlockPolicyDisabled) {
-      await chrome.declarativeNetRequest?.updateEnabledRulesets({
-        enableRulesetIds: ['adblock_rules']
-      }).catch(() => {});
+    if (adblockEnabled && !policyState.adBlockPolicyDisabled && !policyState.killSwitchActive) {
+      await setAdblockRulesetEnabled(true);
     }
   } catch (_) {}
 }
 
-async function syncPolicies() {
+async function syncPolicies(options = {}) {
   let localKilled = false;
   try {
     const local = await chrome.storage?.local?.get('auraKillSwitchActive').catch(() => null);
@@ -228,24 +276,30 @@ async function syncPolicies() {
         .catch(() => null);
 
       if (managed) {
-        const adBlockDisabled = managed.DisableAdBlock === true;
-        const apiDisabled = managed.DisableThirdPartyAPIs === true;
-        savePolicyState({
-          adBlockPolicyDisabled: adBlockDisabled,
-          thirdPartyAPIsDisabled: apiDisabled
-        });
-
-        if (adBlockDisabled) {
-          await chrome.declarativeNetRequest?.updateEnabledRulesets({
-            disableRulesetIds: ['adblock_rules']
-          }).catch(() => {});
+        const nextUpdates = {};
+        if (!managedChangedKeys.has('DisableAdBlock')) {
+          nextUpdates.adBlockPolicyDisabled = managed.DisableAdBlock === true;
         }
-        if (managed.KillSwitch === true) {
+        if (!managedChangedKeys.has('DisableThirdPartyAPIs')) {
+          nextUpdates.thirdPartyAPIsDisabled = managed.DisableThirdPartyAPIs === true;
+        }
+        if (Object.keys(nextUpdates).length > 0) {
+          savePolicyState(nextUpdates);
+        }
+
+        if (policyState.adBlockPolicyDisabled) {
+          await setAdblockRulesetEnabled(false);
+        }
+        const effectiveManagedKill = managedChangedKeys.has('KillSwitch')
+          ? policyState.killSwitchActive
+          : managed.KillSwitch === true;
+
+        if (effectiveManagedKill) {
           await activateKillSwitch('Managed Policy KillSwitch active');
           return true;
         }
         if (managed.KillSwitch === false && (policyState.killSwitchActive || localKilled)) {
-          await deactivateKillSwitch();
+          await deactivateKillSwitch(options);
           return false;
         }
       }
@@ -258,7 +312,9 @@ async function syncPolicies() {
     await activateKillSwitch('Persisted KillSwitch state active');
     return true;
   }
-  savePolicyState({ killSwitchActive: false });
+  if (!managedChangedKeys.has('KillSwitch')) {
+    savePolicyState({ killSwitchActive: false });
+  }
   return false;
 }
 
@@ -425,8 +481,62 @@ async function authorizeApiMessage(sendResponse) {
   return state;
 }
 
+const EXCLUDED_YT_HOSTS = new Set([
+  'studio.youtube.com',
+  'accounts.youtube.com',
+  'consent.youtube.com'
+]);
+const ALLOWED_SPONSOR_CATEGORIES = new Set([
+  'sponsor',
+  'selfpromo',
+  'interaction',
+  'intro',
+  'outro',
+  'preview',
+  'music_offtopic',
+  'filler'
+]);
+const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{8,24}$/;
+const STRICT_YT_VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+const FETCH_TIMEOUT_MS = 10000;
+
+function isAllowedYouTubeUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    const isYt = host === 'youtube.com' || host.endsWith('.youtube.com');
+    return isYt && !EXCLUDED_YT_HOSTS.has(host);
+  } catch (_) {
+    return false;
+  }
+}
+
+function isAuthorizedSender(sender) {
+  if (!sender || typeof sender !== 'object') return false;
+  if (sender.id && typeof chrome !== 'undefined' && chrome.runtime?.id && sender.id !== chrome.runtime.id) {
+    return false;
+  }
+  if (sender.tab?.url && !isAllowedYouTubeUrl(sender.tab.url)) {
+    return false;
+  }
+  if (sender.url && !sender.url.startsWith('chrome-extension://') && !isAllowedYouTubeUrl(sender.url)) {
+    return false;
+  }
+  return true;
+}
+
+function createFetchSignal() {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  }
+  return undefined;
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message.type !== 'string') return false;
+  if (!isAuthorizedSender(sender)) return false;
 
   // Immediate synchronous guard for emergency kill-switch
   if (policyState.killSwitchActive) {
@@ -443,16 +553,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         if (!(await authorizeApiMessage(sendResponse))) return;
         const videoId = message.videoId;
-        if (!videoId || typeof videoId !== 'string') {
+        if (!videoId || typeof videoId !== 'string' || !VIDEO_ID_RE.test(videoId)) {
           sendResponse({ success: false, error: 'Invalid video ID' });
           return;
         }
-        const categories = Array.isArray(message.categories) && message.categories.length > 0
-          ? message.categories
+        const filteredCategories = Array.isArray(message.categories)
+          ? message.categories.filter((c) => typeof c === 'string' && ALLOWED_SPONSOR_CATEGORIES.has(c)).slice(0, 8)
+          : [];
+        const categories = filteredCategories.length > 0
+          ? filteredCategories
           : ['sponsor', 'selfpromo', 'interaction'];
         const url = `https://sponsor.ajay.app/api/skipSegments?videoID=${encodeURIComponent(videoId)}&categories=${encodeURIComponent(JSON.stringify(categories))}`;
         const fetchFn = typeof fetchWithBackoff === 'function' ? fetchWithBackoff : fetch;
-        const resp = await fetchFn(url, { cache: 'no-cache' });
+        const signal = createFetchSignal();
+        const fetchOpts = signal ? { cache: 'no-cache', signal } : { cache: 'no-cache' };
+        const resp = await fetchFn(url, fetchOpts);
         if (resp.status === 404) {
           sendResponse({ success: true, segments: [] });
           return;
@@ -475,14 +590,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         if (!(await authorizeApiMessage(sendResponse))) return;
         const videoId = message.videoId;
-        if (!videoId || typeof videoId !== 'string') {
+        if (!videoId || typeof videoId !== 'string' || !VIDEO_ID_RE.test(videoId)) {
           sendResponse({ success: false, error: 'Invalid video ID' });
           return;
         }
         const fetchFn = typeof fetchWithBackoff === 'function' ? fetchWithBackoff : fetch;
-        const resp = await fetchFn(`https://returnyoutubedislikeapi.com/votes?videoId=${encodeURIComponent(videoId)}`, {
-          cache: 'no-cache'
-        });
+        const signal = createFetchSignal();
+        const fetchOpts = signal ? { cache: 'no-cache', signal } : { cache: 'no-cache' };
+        const resp = await fetchFn(`https://returnyoutubedislikeapi.com/votes?videoId=${encodeURIComponent(videoId)}`, fetchOpts);
         if (!resp.ok) {
           sendResponse({ success: false, status: resp.status });
           return;
@@ -501,7 +616,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         if (!(await authorizeApiMessage(sendResponse))) return;
         const videoId = message.videoId;
-        if (!videoId || typeof videoId !== 'string' || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+        if (!videoId || typeof videoId !== 'string' || !STRICT_YT_VIDEO_ID_RE.test(videoId)) {
           sendResponse({ success: false, error: 'Invalid video ID' });
           return;
         }
@@ -516,7 +631,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const url = `${GCS_BUCKET_BASE}/annotations/${dir}/${videoId.substring(0, 3)}/${videoId}.xml.gz`;
 
         const fetchFn = typeof fetchWithBackoff === 'function' ? fetchWithBackoff : fetch;
-        const resp = await fetchFn(url);
+        const signal = createFetchSignal();
+        const resp = signal ? await fetchFn(url, { signal }) : await fetchFn(url);
         if (!resp.ok) {
           sendResponse({ success: false, status: resp.status });
           return;
@@ -537,50 +653,83 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return false;
 });
 
-async function checkRemoteKillSwitch() {
-  const state = await getPolicyState();
-  if (state.killSwitchActive) return;
-
+async function ensurePolicySyncAlarm() {
+  if (!chrome.alarms) return;
   try {
-    const res = await fetch(`${GCS_BUCKET_BASE}/cineglow-policy.json`, {
-      signal: AbortSignal.timeout(2000),
-      cache: 'no-store'
-    }).catch(() => null);
-
-    if (res?.ok) {
-      const data = await res.json().catch(() => null);
-      if (data && (data.killSwitch === true || data.KillSwitch === true)) {
-        await activateKillSwitch('Remote HTTPS KillSwitch active');
+    if (typeof chrome.alarms.get === 'function') {
+      const existing = await new Promise((resolve) => {
+        let settled = false;
+        const done = (val) => {
+          if (!settled) {
+            settled = true;
+            resolve(val);
+          }
+        };
+        try {
+          const maybePromise = chrome.alarms.get('AURA_KILL_SWITCH_SYNC', done);
+          if (maybePromise && typeof maybePromise.then === 'function') {
+            maybePromise.then(done, () => done(null));
+          }
+        } catch (_) {
+          done(null);
+        }
+      });
+      if (!existing) {
+        chrome.alarms.create('AURA_KILL_SWITCH_SYNC', { periodInMinutes: 5 });
       }
+      return;
     }
+    chrome.alarms.create('AURA_KILL_SWITCH_SYNC', { periodInMinutes: 5 });
   } catch (_) {}
 }
 
+async function applyStoredAdblockAndCodecs() {
+  try {
+    if (policyState.killSwitchActive) return;
+    const { adblockEnabled = true } = await chrome.storage.sync.get('adblockEnabled');
+    const shouldEnable = Boolean(adblockEnabled) && !policyState.adBlockPolicyDisabled && !policyState.killSwitchActive;
+    await setAdblockRulesetEnabled(shouldEnable);
+    await updateCodecBlockers();
+  } catch (err) {
+    console.error('[Aura] Failed to sync startup settings:', err);
+  }
+}
+
 if (chrome.alarms) {
-  chrome.alarms.create('AURA_KILL_SWITCH_SYNC', { periodInMinutes: 5 });
-  chrome.alarms.onAlarm.addListener((alarm) => {
+  ensurePolicySyncAlarm();
+  chrome.alarms.onAlarm?.addListener((alarm) => {
     if (alarm?.name === 'AURA_KILL_SWITCH_SYNC') {
-      syncPolicies();
-      checkRemoteKillSwitch();
+      syncPolicies().catch(() => {});
     }
   });
 }
 
 chrome.runtime.onInstalled?.addListener(async () => {
-  const killed = await syncPolicies();
-  if (killed) return;
-
-  const { adblockEnabled = true } = await chrome.storage.sync.get('adblockEnabled');
-  if (!adblockEnabled) {
-    await chrome.declarativeNetRequest?.updateEnabledRulesets({
-      disableRulesetIds: ['adblock_rules']
-    }).catch(() => {});
+  try {
+    await ensurePolicySyncAlarm();
+    const killed = await syncPolicies();
+    hasHydratedPolicyState = true;
+    persistPolicyStateToSession();
+    if (!killed) {
+      await applyStoredAdblockAndCodecs();
+    }
+  } catch (err) {
+    console.error('[Aura] onInstalled initialization failed:', err);
   }
-  updateCodecBlockers();
 });
 
 chrome.runtime.onStartup?.addListener(async () => {
-  await syncPolicies();
+  try {
+    await ensurePolicySyncAlarm();
+    const killed = await syncPolicies();
+    hasHydratedPolicyState = true;
+    persistPolicyStateToSession();
+    if (!killed) {
+      await applyStoredAdblockAndCodecs();
+    }
+  } catch (err) {
+    console.error('[Aura] onStartup initialization failed:', err);
+  }
 });
 
 getPolicyState();

@@ -4,7 +4,7 @@
 
   const defaultQualityEnabled = (typeof AURA_DEFAULTS !== 'undefined' && AURA_DEFAULTS.qualityEnabled !== undefined)
     ? AURA_DEFAULTS.qualityEnabled
-    : true;
+    : false;
   const defaultPreferredQuality = (typeof AURA_DEFAULTS !== 'undefined' && AURA_DEFAULTS.preferredQuality !== undefined)
     ? AURA_DEFAULTS.preferredQuality
     : 'hd1080';
@@ -19,6 +19,16 @@
   let applyTimer = null;
   let followUpTimer = null;
   let lastAppliedKey = '';
+  let pendingCanPlayVideo = null;
+  let pendingCanPlayHandler = null;
+
+  function clearPendingCanPlay() {
+    if (pendingCanPlayVideo && pendingCanPlayHandler) {
+      pendingCanPlayVideo.removeEventListener('canplay', pendingCanPlayHandler);
+    }
+    pendingCanPlayVideo = null;
+    pendingCanPlayHandler = null;
+  }
 
   async function loadSettings() {
     if (isKilled || window.CineGlowKilled) return;
@@ -77,7 +87,9 @@
       teardownKillSwitch();
     }
     if (area === 'sync') {
-      if (changes.qualityEnabled) settings.qualityEnabled = changes.qualityEnabled.newValue;
+      if (changes.qualityEnabled) {
+        settings.qualityEnabled = forcedQualityPolicy ? true : changes.qualityEnabled.newValue;
+      }
       if (changes.preferredQuality) {
         settings.preferredQuality = forcedQualityPolicy || changes.preferredQuality.newValue;
       }
@@ -122,12 +134,20 @@
   function scheduleApplyQuality(delay = 350) {
     clearTimeout(applyTimer);
     clearTimeout(followUpTimer);
+    clearPendingCanPlay();
     const runWhenReady = () => {
       const state = window.CineGlowPlayer;
       const v = state?.video;
       if (v && v.readyState !== undefined && v.readyState < 2) {
-        const onReady = () => applyQuality(true);
-        v.addEventListener('canplay', onReady, { once: true, passive: true });
+        clearPendingCanPlay();
+        pendingCanPlayVideo = v;
+        pendingCanPlayHandler = () => {
+          clearPendingCanPlay();
+          if (!isKilled && !window.CineGlowKilled) {
+            applyQuality(true);
+          }
+        };
+        v.addEventListener('canplay', pendingCanPlayHandler, { once: true, passive: true });
         return;
       }
       applyQuality(true);
@@ -173,9 +193,11 @@
     if (isKilled) return;
     isKilled = true;
     settings.qualityEnabled = false;
+    forcedQualityPolicy = null;
     window.CineGlowKilled = true;
     clearTimeout(applyTimer);
     clearTimeout(followUpTimer);
+    clearPendingCanPlay();
     chrome.storage?.onChanged?.removeListener(handleStorageChange);
     window.CineGlowPlayer?.removeEventListener?.('state-change', onPlayerStateChange);
   }
@@ -208,6 +230,8 @@
   };
 
   loadSettings().then(() => {
-    applyQuality(true);
+    if (!isKilled && !window.CineGlowKilled) {
+      scheduleApplyQuality(200);
+    }
   });
 })();

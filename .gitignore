@@ -1,6 +1,9 @@
 .agents/
 .DS_Store
 *.log
+*.pyc
+__pycache__/
 edit_notes.md
 node_modules/
 test-results/
+tools/.narration_cache/

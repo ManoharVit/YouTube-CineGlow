@@ -296,4 +296,43 @@ describe('Remediations FP-8.1, FP-8.2, FP-8.3, FP-8.4', () => {
       'data-cineglow-shorts-hidden rule must remain standalone so compound selectors never invalidate it'
     );
   });
+
+  test('Batch 3: hide-shorts leaves Cmd/Ctrl/middle clicks untouched and codec guard respects data-cineglow-codecs policy', () => {
+    env.chrome.storage.sync._data = { hideShorts: true };
+    new Function(hideShortsCode)();
+
+    const ytAnchor = new MockElement('a', { href: 'https://www.youtube.com/shorts/xyz123' });
+    ytAnchor.hostname = 'www.youtube.com';
+    env.document.body.appendChild(ytAnchor);
+
+    for (const props of [{ metaKey: true }, { ctrlKey: true }, { button: 1 }]) {
+      const evt = Object.assign(new Event('click', { bubbles: true, cancelable: true }), props);
+      Object.defineProperty(evt, 'target', { value: ytAnchor });
+      env.document.dispatchEvent(evt);
+      assert.strictEqual(evt.defaultPrevented, false, 'Modifier/middle clicks must open natively');
+    }
+
+    // Dynamic codec blocker policy attribute behavior
+    const origHTMLMedia = globalThis.HTMLMediaElement;
+    globalThis.HTMLMediaElement = function HTMLMediaElement() {};
+    globalThis.HTMLMediaElement.prototype = { canPlayType: () => 'probably' };
+    const origMediaSource = globalThis.window.MediaSource;
+    globalThis.window.MediaSource = { isTypeSupported: () => true };
+    const blockAv1Code = fs.readFileSync(path.join(__dirname, '../content/block-av1.js'), 'utf8');
+    new Function(blockAv1Code)();
+
+    try {
+      assert.strictEqual(globalThis.window.MediaSource.isTypeSupported('video/mp4; codecs="av01.0.08M.08"'), false);
+      env.document.documentElement.setAttribute('data-cineglow-codecs', JSON.stringify({ blockAV1: false }));
+      assert.strictEqual(globalThis.window.MediaSource.isTypeSupported('video/mp4; codecs="av01.0.08M.08"'), true);
+      env.document.documentElement.setAttribute('data-cineglow-codecs', JSON.stringify({ blockAV1: true }));
+      assert.strictEqual(globalThis.window.MediaSource.isTypeSupported('video/mp4; codecs="av01.0.08M.08"'), false);
+    } finally {
+      globalThis.window.dispatchEvent(new Event('cineglow:kill-switch'));
+      env.document.documentElement.removeAttribute('data-cineglow-codecs');
+      globalThis.window.MediaSource = origMediaSource;
+      if (origHTMLMedia === undefined) delete globalThis.HTMLMediaElement;
+      else globalThis.HTMLMediaElement = origHTMLMedia;
+    }
+  });
 });

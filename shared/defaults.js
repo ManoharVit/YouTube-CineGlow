@@ -9,7 +9,7 @@ var AURA_DEFAULTS = Object.freeze({
   sponsorBlockMode: 'skip',      // 'skip' | 'fastforward'
   sponsorBlockCategories: Object.freeze(['sponsor', 'selfpromo', 'interaction']),
   sponsorBlockNotice: true,
-  qualityEnabled: true,
+  qualityEnabled: false,
   statsEnabled: false,
   preferredQuality: 'hd1080',
   preferredSpeed: 1.0,

@@ -1,9 +1,9 @@
 # CineGlow Pro for YouTube: technical guide
 
-**Version:** 2.3.0 Pro  
+**Version:** 3.0.0 Pro  
 **Platform:** Chrome extension, Manifest V3  
 **Author:** Giri Manohar Vemula ([GitHub](https://github.com/ManoharVit) · [LinkedIn](https://www.linkedin.com/in/manoharv511))  
-**Updated:** October 20, 2026  
+**Updated:** November 28, 2026  
 **Licence:** MIT
 
 The same guide is available as [HTML](DOCUMENTATION.html) and [PDF](YouTube_CineGlow_Pro_Documentation.pdf). [README.md](README.md) covers installation and everyday use.
@@ -21,11 +21,11 @@ Popup controls --> chrome.storage.sync --> Content-script settings
                                               |
 Background service worker                     v
   |                                  window.CineGlowPlayer
-  +-- Downloads                       (PlayerManager / EventTarget)
-  +-- Request rules                            |
-  +-- Codec-script registration       +--------+---------+
-  +-- Optional API/archive lookups     |        |         |
-                                   Glow     Audio    Player tools
+  +-- Request rules                    (PlayerManager / EventTarget)
+  +-- Codec-script registration                  |
+  +-- Enterprise policy reads         +----------+-----------+
+  +-- API/archive lookups             |          |           |
+                                   Glow       Audio     Player tools
 
 MAIN-world scripts: player/codec hooks in the page's JavaScript context
 Other content scripts: settings, rendering, and controls in an isolated context
@@ -49,7 +49,7 @@ Most content scripts run in Chrome's isolated extension context. They can use ex
 
 ### 3.1 Ambient lighting
 
-`content/content.js` draws video frames onto a 128×72 canvas. Rather than replacing the image abruptly, it blends new frames with the previous canvas image. In simplified form:
+`content/content.js` draws video frames onto a 640×360 canvas in **ScreenX Mode** (default ON — 4-sided edge extension with a fixed cinema profile) or a 128×72 canvas in **Classic Mode** (blending successive frames using `smoothness`). A small `willReadFrequently` offscreen canvas samples edge colours for live popup tinting. In simplified form for Classic Mode:
 
 ```text
 blended = alpha * new_frame + (1 - alpha) * previous_frame
@@ -104,44 +104,46 @@ The draggable stats panel uses playback callbacks and available player informati
 
 ### 3.5 Optional playback changes
 
-Smart AdBlock combines player-element checks and skip actions with the bundled `declarativeNetRequest` rules. The rules match selected ad and tracker requests. Which ads get skipped also depends on the player elements that YouTube exposes.
-
-Dislike restoration and archived annotations make optional network requests, described in section 5. Other switches hide Shorts, end screens, and cards; avoid selected codecs or 60 fps streams; or pause playback when the tab or Chrome window loses focus. These features depend on YouTube's current page structure and player behaviour.
+Smart AdBlock combines player-element checks and skip actions with bundled `declarativeNetRequest` rules (`rules/adblock.json`). **SponsorBlock** (`content/sponsor-skip.js`, default ON) skips or 16× fast-forwards sponsored, self-promo, and interaction segments via `sponsor.ajay.app` with native chapter fallback and Undo support. **A-B Looper** (`content/ab-loop.js`) repeats `[A, B]` segments via a Shadow DOM HUD, while **Hide AI Videos** (`content/hide-ai.js`, opt-in Testing Phase) filters feed cards and pauses watch videos carrying YouTube's official synthetic-content disclosures. Dislike restoration and archived annotations make optional network requests, described in section 5. Other switches hide Shorts, end screens, and info-card teasers; avoid selected codecs or 60 fps streams; or pause playback when the tab or Chrome window loses focus. These features depend on YouTube's current page structure and player behaviour.
 
 ## 4. Settings reference
 
-Default values come from `shared/defaults.js`. Preferences use `chrome.storage.sync`; Chrome can sync them across signed-in devices when sync is enabled. The ranges below describe the current popup controls, rather than a validation guarantee for values written directly to storage.
+Default values come from `shared/defaults.js`. Preferences use `chrome.storage.sync`; Chrome can sync them across signed-in devices when sync is enabled (and enterprise policies declared in `managed-schema.json` override them via `chrome.storage.managed`). The ranges below describe the current popup controls, rather than a validation guarantee for values written directly to storage.
 
 | Key | Type | Default | What it controls |
 |---|---|---|---|
 | `enabled` | boolean | `true` | Turn ambient lighting on or off. |
-| `adblockEnabled` | boolean | `true` | Enable ad-skip checks and the bundled request-blocking rules. |
-| `adblockCount` | number | `0` | Stored ad-skip counter, initially zero. |
-| `qualityEnabled` | boolean | `true` | Request the preferred video resolution on load. |
+| `screenXMode` | boolean | `true` | Use 4-sided ScreenX edge extrusion (`false` unlocks Classic presets & custom glow sliders). |
+| `adblockEnabled` | boolean | `true` | Enable ad-skip checks and bundled request-blocking rules. |
+| `sponsorBlockEnabled` | boolean | `true` | Enable SponsorBlock & native chapter segment skipping. |
+| `sponsorBlockMode` | string | `"skip"` | `"skip"` (auto-seek) or `"fastforward"` (16× muted speed). |
+| `sponsorBlockCategories` | string[] | `["sponsor", "selfpromo", "interaction"]` | Active SponsorBlock segment categories. |
+| `sponsorBlockNotice` | boolean | `true` | Show skip/undo notice pill on the player. |
+| `qualityEnabled` | boolean | `false` | Opt-in Lock Video Quality resolution on load. |
 | `statsEnabled` | boolean | `false` | Show the draggable playback statistics panel. |
-| `preferredQuality` | string | `"hd1080"` | YouTube quality: hd720, hd1080, hd1440, hd2160, or highres (maximum available). |
+| `preferredQuality` | string | `"hd1080"` | YouTube quality: `hd720`, `hd1080`, `hd1440`, `hd2160`, or `highres` (maximum available). |
 | `preferredSpeed` | number | `1` | Popup slider: 0.1× to 2×; the floating speed menu reaches 10×. |
 | `blockAV1` | boolean | `false` | Ask YouTube to avoid AV1 streams. |
 | `blockVP9` | boolean | `false` | Ask YouTube to avoid VP9 streams. |
 | `block60fps` | boolean | `false` | Ask YouTube to avoid 60 fps streams. |
-| `hideInTheater` | boolean | `true` | Use the cleaner, centred theatre layout. |
+| `hideInTheater` | boolean | `true` | Use Clean Theater Mode centred layout. |
 | `hideScrollbar` | boolean | `true` | Hide the scrollbar on watch pages. |
-| `enableInPiP` | boolean | `false` | Keep page glow running while the video is in PiP. |
+| `enableInPiP` | boolean | `false` | PiP Glow: keep page glow running while video is in PiP. |
 | `glowTop` | boolean | `true` | Show glow along the top edge. |
 | `glowRight` | boolean | `true` | Show glow along the right edge. |
 | `glowBottom` | boolean | `true` | Show glow along the bottom edge. |
 | `glowLeft` | boolean | `true` | Show glow along the left edge. |
-| `opacity` | number | `75` | Glow opacity, 0% to 100%. |
+| `opacity` | number | `90` | Classic glow intensity, 0% to 100%. |
 | `fadeInDuration` | number | `1` | Fade-in time, 0 to 10 seconds. |
-| `blur` | number | `40` | Glow blur radius, 0 to 150 px. |
-| `spread` | number | `150` | Glow spread, 100% to 500%. |
-| `saturation` | number | `110` | Glow saturation, 0% to 150%. |
-| `contrast` | number | `100` | Glow contrast, 0% to 200%. |
-| `brightness` | number | `100` | Glow brightness, 20% to 200%. |
-| `smoothness` | number | `60` | Blend between successive frames, 0% to 100%. |
-| `removeBlackBars` | boolean | `true` | Detect and crop dark borders around the video. |
+| `blur` | number | `40` | Classic glow blur radius, 0 to 150 px. |
+| `spread` | number | `200` | Classic glow spread, 100% to 500%. |
+| `saturation` | number | `130` | Classic glow saturation, 0% to 150%. |
+| `contrast` | number | `110` | Classic glow contrast, 0% to 200%. |
+| `brightness` | number | `105` | Classic glow brightness, 20% to 200%. |
+| `smoothness` | number | `50` | Classic temporal blend between successive frames, 0% to 100%. |
+| `removeBlackBars` | boolean | `true` | Detect and clip-crop dark borders around the video. |
 | `fps` | number | `30` | Glow update cap: 15, 30, or 60 fps. |
-| `audioNormalizer` | boolean | `false` | Use the compressed audio path. |
+| `audioNormalizer` | boolean | `true` | Volume Normalizer compressed audio path. |
 | `audioBoost` | number | `100` | Volume gain, 100% to 300%. |
 | `bassBoost` | number | `0` | 80 Hz low-shelf gain, 0 to 15 dB. |
 | `vocalBoost` | number | `0` | 2.5 kHz presence gain, 0 to 12 dB. |
@@ -150,28 +152,32 @@ Default values come from `shared/defaults.js`. Preferences use `chrome.storage.s
 | `eq1000` | number | `0` | 1 kHz peaking-filter gain, -12 to +12 dB. |
 | `eq4000` | number | `0` | 4 kHz peaking-filter gain, -12 to +12 dB. |
 | `eq12000` | number | `0` | 12 kHz high-shelf gain, -12 to +12 dB. |
-| `eqPreset` | string | `"flat"` | flat, bass, vocal, rock, pop, electro, or custom. |
-| `audioReactive` | boolean | `true` | Change glow size and brightness with bass energy. |
-| `lightsOut` | boolean | `false` | Dim the page around the video. |
-| `ultrawideZoom` | boolean | `false` | Enable the separate 21:9 zoom option. |
+| `eqPreset` | string | `"flat"` | `flat`, `bass`, `vocal`, `rock`, `pop`, `electro`, or `custom`. |
+| `audioReactive` | boolean | `true` | Change Classic glow size and brightness with bass energy. |
+| `lightsOut` | boolean | `false` | Dim surrounding UI (`Shift+D`). |
+| `lightsOutOpacity` | number | `95` | Lights Out dimming opacity, 50% to 100%. |
+| `abLoopEnabled` | boolean | `false` | Interactive A-B Section Looper (`[`, `]`, `\`, `Esc`). |
+| `abLoopAutoClear` | boolean | `false` | Automatically clear A-B loop points on video navigation. |
+| `ultrawideZoom` | boolean | `false` | Enable the separate 21:9 zoom-to-fill option. |
 | `videoBrightness` | number | `100` | Video brightness filter, 20% to 200%. |
 | `videoContrast` | number | `100` | Video contrast filter, 20% to 200%. |
-| `videoSepia` | number | `0` | Video sepia warmth, 0% to 100%. |
-| `autoPauseMode` | string | `"off"` | off, tab, or app (Chrome-window focus). |
-| `recordFormat` | string | `"mkv"` | Preferred recording format: mkv, webm, or mp4. |
+| `videoSepia` | number | `0` | Video warm tint (sepia), 0% to 100%. |
+| `autoPauseMode` | string | `"off"` | `off`, `tab`, or `app` (Chrome-window focus). |
+| `recordFormat` | string | `"mkv"` | Preferred recording format: `mkv`, `webm`, or `mp4`. |
 | `recordFps` | number | `30` | Requested recording frame rate: 30 or 60 fps. |
 | `returnDislikes` | boolean | `false` | Fetch and display community dislike counts. |
 | `hideShorts` | boolean | `false` | Hide Shorts shelves and feed entries. |
+| `hideAiVideos` | boolean | `false` | Hide feed cards & pause watch videos carrying official YouTube AI disclosures. |
 | `restoreAnnotations` | boolean | `false` | Fetch and show archived annotations when available. |
-| `hideEndCards` | boolean | `true` | Hide end screens and information cards. |
+| `hideEndCards` | boolean | `true` | Hide end screens, info-card teasers, and cue buttons. |
 
 ## 5. Storage, requests, and resource use
 
-### 5.1 Storage and optional requests
+### 5.1 Storage and external requests
 
-Settings and the skipped-ad counter use `chrome.storage.sync`. Archived annotation XML uses `chrome.storage.local`, under keys that include the video ID. The quality controller also writes the selected quality to YouTube's `yt-player-quality` local-storage entry. Screenshots and recordings are downloaded to the user's computer.
+Settings use `chrome.storage.sync`, and enterprise administrators can override selected policies via `chrome.storage.managed` (`managed-schema.json`). Archived annotation XML and local UI/kill-switch state (`auraKillSwitchActive`) use `chrome.storage.local`. When **Lock Video Quality** is enabled, the quality controller also writes the selected quality to YouTube's `yt-player-quality` local-storage entry. Screenshots and recordings are downloaded locally to the user's computer.
 
-The optional **Return YouTube Dislike** feature sends the public video ID to `returnyoutubedislikeapi.com` to retrieve community vote statistics. **Restore Classic Annotations** requests an archive file from `storage.googleapis.com` using the video ID in its path, then reuses a local cache when available. Both features are off by default.
+When enabled, **SponsorBlock** queries `sponsor.ajay.app` (on by default), **Return Dislikes** queries `returnyoutubedislikeapi.com` (off by default), and **Restore Annotations** queries `storage.googleapis.com` (off by default) using the public video ID. Page overlays also load the `Noto Emoji` stylesheet from `fonts.googleapis.com` (while popup fonts are bundled locally in `icons/fonts/`).
 
 The requests do not add user-account credentials or a user profile. Receiving services can still see ordinary connection information, including the source IP address and requested video ID. The repository does not include a developer-run analytics or telemetry service. [PRIVACY.md](PRIVACY.md) explains these behaviours for users.
 
@@ -203,7 +209,7 @@ for file in popup/*.js content/*.js background/*.js shared/*.js; do
 done
 ```
 
-Run the existing tests with `npm test`. The tests use Node's built-in test runner and local mocks; the project also has Puppeteer as a development tool in its dependency list.
+Run the full QA suite with `npm run lint`, `npm test` (`493` tests across `91` suites), `npm run eval:hide-ai`, `npm run check:size`, and `npm run test:e2e` (Chromium MV3 E2E smoke test using Puppeteer against the local YouTube SPA fixture).
 
 ### 6.2 Test files
 
@@ -218,7 +224,7 @@ Run the tests against the current checkout. They cover mocked behaviour; changes
 
 ### 6.3 Browser and device limits
 
-Chrome is the target browser, and the manifest sets a minimum version of 105. Media formats and individual APIs depend on the browser build.
+Chrome is the target browser, and the manifest sets a minimum version of 111. Media formats and individual APIs depend on the browser build.
 
 The project also lists Edge, Brave, Opera, Vivaldi, Windows, macOS, Linux, and ChromeOS as targets. The existing unit tests do not include a browser-and-device test matrix. Recording formats, codec selection, colour metadata, high-refresh displays, and the 21:9 layout are the main areas to check on each setup.
 

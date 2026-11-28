@@ -34,6 +34,9 @@
   let wrappedOpen = null;
   let origSend = null;
   let wrappedSend = null;
+  let origAbort = null;
+  let wrappedAbort = null;
+  let configTimers = [];
   let origFnToString = null;
   let customFnToString = null;
 
@@ -46,6 +49,7 @@
         if (typeof XMLHttpRequest !== 'undefined') {
           if (this === XMLHttpRequest.prototype.open && origOpen) return origOpen.toString();
           if (this === XMLHttpRequest.prototype.send && origSend) return origSend.toString();
+          if (this === XMLHttpRequest.prototype.abort && origAbort) return origAbort.toString();
         }
         return origFnToString.apply(this, arguments);
       };
@@ -76,43 +80,48 @@
   } catch (_) {}
 
   try {
+    let origYtAds = undefined;
     Object.defineProperty(window, 'ytAds', {
       configurable: true,
       enumerable: false,
-      get: () => undefined,
-      set: () => {}
+      get: () => (isKilled || !adBlockEnabled ? origYtAds : undefined),
+      set: (v) => { if (isKilled || !adBlockEnabled) origYtAds = v; }
     });
   } catch (_) {}
 
   try {
+    let origAdBlocksFound = 0;
     Object.defineProperty(window, 'adBlocksFound', {
       configurable: true,
       enumerable: false,
-      get: () => 0,
-      set: () => {}
+      get: () => (isKilled || !adBlockEnabled ? origAdBlocksFound : 0),
+      set: (v) => { if (isKilled || !adBlockEnabled) origAdBlocksFound = v; }
     });
     window.yt = window.yt || {};
+    let origYtAdBlocksFound = 0;
     Object.defineProperty(window.yt, 'adBlocksFound', {
       configurable: true,
       enumerable: false,
-      get: () => 0,
-      set: () => {}
+      get: () => (isKilled || !adBlockEnabled ? origYtAdBlocksFound : 0),
+      set: (v) => { if (isKilled || !adBlockEnabled) origYtAdBlocksFound = v; }
     });
   } catch (_) {}
 
   try {
+    let origHasAllowedInstreamAd = true;
     Object.defineProperty(window, 'hasAllowedInstreamAd', {
       configurable: true,
       enumerable: false,
-      get: () => true,
-      set: () => {}
+      get: () => (isKilled || !adBlockEnabled ? origHasAllowedInstreamAd : true),
+      set: (v) => { if (isKilled || !adBlockEnabled) origHasAllowedInstreamAd = v; }
     });
     window.yt = window.yt || {};
+    let origYtHasAllowedInstreamAd = true;
     Object.defineProperty(window.yt, 'hasAllowedInstreamAd', {
       configurable: true,
       enumerable: false,
-      get: () => true,
-      set: () => {}
+      get: () => (isKilled || !adBlockEnabled ? origYtHasAllowedInstreamAd : true),
+      set: (v) => { if (isKilled || !adBlockEnabled) origYtHasAllowedInstreamAd = v; }
     });
   } catch (_) {}
 
@@ -252,28 +261,45 @@
     };
 
     neutralizeYtConfig();
-    const t1 = setTimeout(neutralizeYtConfig, 500);
-    const t2 = setTimeout(neutralizeYtConfig, 1500);
-    const t3 = setTimeout(neutralizeYtConfig, 3000);
-    if (t1?.unref) t1.unref();
-    if (t2?.unref) t2.unref();
-    if (t3?.unref) t3.unref();
+    configTimers = [
+      setTimeout(neutralizeYtConfig, 500),
+      setTimeout(neutralizeYtConfig, 1500),
+      setTimeout(neutralizeYtConfig, 3000)
+    ];
+    configTimers.forEach((id) => {
+      if (id?.unref) id.unref();
+    });
   } catch (_) {}
 
   // --- Phase 5: Ad Endpoint Blocking ---
-  const BLOCK_URL_PATTERNS = [
+  const BLOCK_AD_HOSTS = [
+    'doubleclick.net',
+    'googlesyndication.com'
+  ];
+  const BLOCK_YT_AD_PATHS = [
     '/youtubei/v1/player/ad_break',
     '/ptracking',
     '/api/stats/ads',
     '/pagead/',
-    '/pcs/activeview',
-    'doubleclick.net',
-    'googlesyndication.com'
+    '/pcs/activeview'
   ];
 
   function shouldBlockUrl(url) {
     if (!adBlockEnabled || !url) return false;
-    return BLOCK_URL_PATTERNS.some((p) => url.includes(p));
+    try {
+      const parsed = new URL(String(url), window.location?.origin || 'https://www.youtube.com');
+      const host = (parsed.hostname || '').toLowerCase();
+      if (BLOCK_AD_HOSTS.some((h) => host === h || host.endsWith('.' + h))) {
+        return true;
+      }
+      if (/(^|\.)(youtube\.com|youtube-nocookie\.com|googlevideo\.com|googleadservices\.com|google\.com)$/.test(host)) {
+        const path = parsed.pathname || '';
+        return BLOCK_YT_AD_PATHS.some((p) => path.includes(p));
+      }
+      return false;
+    } catch (_) {
+      return [...BLOCK_YT_AD_PATHS, ...BLOCK_AD_HOSTS].some((p) => String(url).includes(p));
+    }
   }
 
   if (typeof window.fetch === 'function' && typeof Response !== 'undefined') {
@@ -303,15 +329,25 @@
   if (typeof window.XMLHttpRequest !== 'undefined') {
     origOpen = XMLHttpRequest.prototype.open;
     origSend = XMLHttpRequest.prototype.send;
+    origAbort = XMLHttpRequest.prototype.abort;
 
     wrappedOpen = function open(method, url, ...rest) {
       if (isKilled && origOpen) {
         return origOpen.call(this, method, url, ...rest);
       }
+      this._cineglowAborted = false;
       this._cineglowUrl = typeof url === 'string' ? url : (url instanceof URL ? url.href : String(url));
       return origOpen.call(this, method, url, ...rest);
     };
     XMLHttpRequest.prototype.open = wrappedOpen;
+
+    if (typeof origAbort === 'function') {
+      wrappedAbort = function abort(...args) {
+        this._cineglowAborted = true;
+        return origAbort.apply(this, args);
+      };
+      XMLHttpRequest.prototype.abort = wrappedAbort;
+    }
 
     wrappedSend = function send(...args) {
       if (isKilled && origSend) {
@@ -325,7 +361,7 @@
           Object.defineProperty(this, 'status', { value: 200, writable: true, configurable: true });
           Object.defineProperty(this, 'readyState', { value: 4, writable: true, configurable: true });
           queueMicrotask(() => {
-            if (isKilled || !adBlockEnabled) return;
+            if (isKilled || !adBlockEnabled || this._cineglowAborted) return;
             this.dispatchEvent(new Event('readystatechange'));
             this.dispatchEvent(new Event('load'));
             this.dispatchEvent(new Event('loadend'));
@@ -339,7 +375,16 @@
   }
 
   function getPlayerElement() {
-    return document.getElementById('movie_player') || document.querySelector('#shorts-player, .html5-video-player');
+    const path = window.location?.pathname || '';
+    if (path.startsWith('/shorts/')) {
+      const shortsPlayer = document.querySelector('#shorts-player');
+      if (shortsPlayer) return shortsPlayer;
+    }
+    const moviePlayer = document.getElementById('movie_player');
+    if (moviePlayer && !moviePlayer.closest?.('[hidden]')) {
+      return moviePlayer;
+    }
+    return document.querySelector('#shorts-player, .html5-video-player') || moviePlayer;
   }
 
   function isAdActive(player = getPlayerElement()) {
@@ -359,7 +404,8 @@
     const hadAdMutation = Boolean(adMuted || acceleratedVideo || video.hasAttribute?.('data-cineglow-ad-muted'));
     if (!hadAdMutation) return;
 
-    if (adMuted || video.hasAttribute?.('data-cineglow-ad-muted')) {
+    const isSponsorFastForwarding = Boolean(video.hasAttribute?.('data-cineglow-sponsor-ff'));
+    if ((adMuted || video.hasAttribute?.('data-cineglow-ad-muted')) && !isSponsorFastForwarding) {
       if (!userWasMuted) {
         video.muted = false;
       }
@@ -367,8 +413,10 @@
       adMuted = false;
     }
     userWasMuted = false;
-    if (acceleratedVideo === video && video.playbackRate === 16.0) {
-      video.playbackRate = preAdSpeed || preferredPlaybackSpeed || 1.0;
+    if (acceleratedVideo === video && video.playbackRate === 16.0 && !isSponsorFastForwarding) {
+      try {
+        video.playbackRate = preAdSpeed || preferredPlaybackSpeed || 1.0;
+      } catch (_) {}
     }
     acceleratedVideo = null;
   }
@@ -383,7 +431,7 @@
       if (player) attachPlayerObserver(player);
 
       try {
-        const watermarks = document.querySelectorAll(
+        const watermarks = (player || document).querySelectorAll(
           '.iv-branding, .branding-img-container, .branding-context-container, .ytp-featured-watermark, [class*="branding-img"], [class*="branding-context"]'
         );
         watermarks.forEach((w) => { try { w.remove(); } catch (_) {} });
@@ -440,9 +488,8 @@
 
         try {
           const overlays = document.querySelectorAll(
-            '.ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, ' +
             '.ytp-ad-player-overlay-instream-info, .ytp-ad-message-container, ' +
-            '.ytp-ad-overlay-container, .ytp-ad-survey, .ytp-ad-preview-container'
+            '.ytp-ad-overlay-container, .ytp-ad-survey'
           );
           overlays.forEach((el) => {
             el.style.display = 'none';
@@ -522,7 +569,7 @@
   function syncTheaterState() {
     if (isKilled) return;
     try {
-      const watchFlexy = document.querySelector('ytd-watch-flexy, ytd-watch-grid');
+      const watchFlexy = document.querySelector('ytd-watch-flexy:not([hidden]), ytd-watch-grid:not([hidden])');
       const isTheater = Boolean(
         watchFlexy && (
           watchFlexy.hasAttribute('theater') ||
@@ -597,6 +644,7 @@
   function resumePlaybackIfStalled(fromLoadRecovery = false) {
     if (isKilled || document.hidden || userPausedCurrentNav) return;
     if (document.documentElement?.hasAttribute?.('cineglow-ai-watch-hidden')) return;
+    if (document.documentElement?.hasAttribute?.('data-cineglow-auto-paused')) return;
     const path = window.location?.pathname || '';
     if (path !== '/watch' && !path.startsWith('/watch') && !path.startsWith('/live/')) return;
     const player = getPlayerElement();
@@ -959,6 +1007,16 @@
   const NON_PAUSE_PLAYER_CONTROLS = [
     MAIN_SKIP_BUTTON_SELECTOR,
     '.cineglow-floating-toolbar',
+    '.cineglow-sponsor-notice',
+    '#cineglow-ab-host',
+    '.ytp-progress-bar',
+    '.ytp-progress-bar-container',
+    '.ytp-scrubber-container',
+    '.ytp-scrubber-button',
+    '.ytp-next-button',
+    '.ytp-prev-button',
+    '.ytp-autonav-toggle-button',
+    '.ytp-chrome-top',
     '.ytp-mute-button',
     '.ytp-volume-panel',
     '.ytp-settings-button',
@@ -971,7 +1029,7 @@
   ].join(', ');
 
   function handleUserPointerDownCapture(e) {
-    if (isKilled) return;
+    if (isKilled || (e.button !== undefined && e.button !== 0)) return;
     const player = getPlayerElement();
     if (!player || !player.contains(e.target)) return;
     if (e.target?.closest?.(NON_PAUSE_PLAYER_CONTROLS)) return;
@@ -1007,6 +1065,11 @@
       return;
     }
 
+    if (e.type === 'play') {
+      userPausedCurrentNav = false;
+      return;
+    }
+
     if (e.type === 'timeupdate') {
       if (!target.paused && target.currentTime > 0.5) {
         hasPlayedCurrentNav = true;
@@ -1016,11 +1079,11 @@
     }
 
     if (e.type === 'loadedmetadata' || e.type === 'loadeddata' || e.type === 'canplay') {
-      if (sawVideoEnded || (window.location?.href && window.location.href !== lastNavLocation)) {
+      if (window.location?.href && window.location.href !== lastNavLocation) {
         resetNavPlaybackTracking();
       }
       if (e.type === 'canplay' || e.type === 'loadeddata') {
-        if (qualityResumePending && !userPausedCurrentNav && !document.hidden && !document.documentElement?.hasAttribute?.('cineglow-ai-watch-hidden')) {
+        if (qualityResumePending && !userPausedCurrentNav && !document.hidden && !document.documentElement?.hasAttribute?.('cineglow-ai-watch-hidden') && !document.documentElement?.hasAttribute?.('data-cineglow-auto-paused')) {
           qualityResumePending = false;
           if (target.paused && !target.ended && !isAdActive(player)) {
             try {
@@ -1053,6 +1116,7 @@
   document.addEventListener('yt-navigate-finish', handleNavigateFinish, { passive: true });
   document.addEventListener('yt-page-data-updated', handlePageDataUpdated, { passive: true });
   document.addEventListener('pointerdown', handleUserPointerDownCapture, { capture: true, passive: true });
+  document.addEventListener('play', handleMediaLifecycleCapture, { capture: true, passive: true });
   document.addEventListener('loadedmetadata', handleMediaLifecycleCapture, { capture: true, passive: true });
   document.addEventListener('loadeddata', handleMediaLifecycleCapture, { capture: true, passive: true });
   document.addEventListener('canplay', handleMediaLifecycleCapture, { capture: true, passive: true });
@@ -1109,14 +1173,17 @@
         preAdSpeed = speed;
 
         try {
-          const player = document.getElementById('movie_player');
-          if (player && typeof player.setPlaybackRate === 'function') {
+          const video = document.querySelector('#movie_player video.html5-main-video') || document.querySelector('video');
+          if (video && (video.playbackRate > 15 || video.hasAttribute?.('data-cineglow-sponsor-ff'))) {
+            return;
+          }
+          const player = document.getElementById('movie_player') || getPlayerElement();
+          if (speed >= 0.25 && speed <= 2.0 && player && typeof player.setPlaybackRate === 'function') {
             if (typeof player.getPlaybackRate !== 'function' || player.getPlaybackRate() !== speed) {
               player.setPlaybackRate(speed);
             }
           }
-          const video = document.querySelector('#movie_player video.html5-main-video') || document.querySelector('video');
-          if (video && video.playbackRate !== speed) {
+          if (video && video.playbackRate !== speed && video.playbackRate <= 15) {
             video.playbackRate = speed;
             video.defaultPlaybackRate = speed;
           }
@@ -1225,6 +1292,8 @@
     lastUpdatedPageVideoId = null;
     clearTimeout(theaterTimer);
     clearNavRecoveryTimers();
+    configTimers.forEach((id) => clearTimeout(id));
+    configTimers = [];
     if (mainWorldAdInterval) {
       clearInterval(mainWorldAdInterval);
       mainWorldAdInterval = null;
@@ -1250,6 +1319,9 @@
     if (origSend && typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype.send === wrappedSend) {
       try { XMLHttpRequest.prototype.send = origSend; } catch (_) {}
     }
+    if (origAbort && typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype.abort === wrappedAbort) {
+      try { XMLHttpRequest.prototype.abort = origAbort; } catch (_) {}
+    }
     if (origJSONParse && JSON.parse === wrappedJSONParse) {
       try { JSON.parse = origJSONParse; } catch (_) {}
     }
@@ -1270,6 +1342,7 @@
     document.removeEventListener('yt-navigate-finish', handleNavigateFinish);
     document.removeEventListener('yt-page-data-updated', handlePageDataUpdated);
     document.removeEventListener('pointerdown', handleUserPointerDownCapture, true);
+    document.removeEventListener('play', handleMediaLifecycleCapture, true);
     document.removeEventListener('loadedmetadata', handleMediaLifecycleCapture, true);
     document.removeEventListener('loadeddata', handleMediaLifecycleCapture, true);
     document.removeEventListener('canplay', handleMediaLifecycleCapture, true);

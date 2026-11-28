@@ -310,7 +310,12 @@ async function resetSectionKeys(keys) {
   }
   const managedPartial = applyManagedOverrides(partial);
   const merged = applyManagedOverrides({ ...current, ...managedPartial });
+  const codecChanged = ['blockAV1', 'blockVP9', 'block60fps'].some((c) => keys.includes(c) && Boolean(current[c]) !== Boolean(merged[c]));
   render(merged);
+  if (codecChanged) {
+    const codecNote = document.getElementById('codecReloadNote');
+    if (codecNote) codecNote.hidden = false;
+  }
   await save(managedPartial);
 }
 
@@ -662,6 +667,20 @@ async function init() {
       if (changes.lightsOut && lightsOutEl) {
         lightsOutEl.checked = Boolean(changes.lightsOut.newValue);
       }
+      if (changes.lightsOutOpacity && lightsOutOpacityEl && document.activeElement !== lightsOutOpacityEl) {
+        const op = Number(changes.lightsOutOpacity.newValue) || 95;
+        lightsOutOpacityEl.value = op;
+        if (lightsOutOpacityValEl) lightsOutOpacityValEl.textContent = op + '%';
+      }
+      if (changes.qualityEnabled && qualityEnabledEl) {
+        qualityEnabledEl.checked = Boolean(changes.qualityEnabled.newValue);
+      }
+      if (changes.preferredQuality && preferredQualityEl && !activeManagedPolicies?.ForceDefaultQuality) {
+        preferredQualityEl.value = changes.preferredQuality.newValue;
+      }
+      if (changes.blockAV1 && blockAV1El) blockAV1El.checked = Boolean(changes.blockAV1.newValue);
+      if (changes.blockVP9 && blockVP9El) blockVP9El.checked = Boolean(changes.blockVP9.newValue);
+      if (changes.block60fps && block60fpsEl) block60fpsEl.checked = Boolean(changes.block60fps.newValue);
       if (changes.statsEnabled && statsEnabledEl) {
         statsEnabledEl.checked = Boolean(changes.statsEnabled.newValue);
       }
@@ -771,19 +790,33 @@ async function init() {
   });
 
   const reloadTabBtn = document.getElementById('reloadTabBtn');
-  reloadTabBtn?.addEventListener('click', async (e) => {
-    e.stopPropagation();
+  const codecReloadNoteEl = document.getElementById('codecReloadNote');
+  const codecReloadBtnEl = document.getElementById('codecReloadBtn');
+
+  async function triggerActiveTabReload(btn, hideNoteEl) {
     try {
       const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (activeTab?.id) {
         await chrome.tabs.reload(activeTab.id);
-        const origText = reloadTabBtn.textContent;
-        reloadTabBtn.textContent = 'Reloaded!';
-        setTimeout(() => {
-          reloadTabBtn.textContent = origText;
-        }, 1500);
+        const origText = btn.textContent;
+        btn.textContent = 'Reloaded!';
+        const timer = setTimeout(() => {
+          btn.textContent = origText;
+          if (hideNoteEl) hideNoteEl.hidden = true;
+        }, 1200);
+        if (typeof timer?.unref === 'function') timer.unref();
       }
     } catch (_) {}
+  }
+
+  reloadTabBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    triggerActiveTabReload(reloadTabBtn, null);
+  });
+
+  codecReloadBtnEl?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    triggerActiveTabReload(codecReloadBtnEl, codecReloadNoteEl);
   });
 
   audioNormalizerEl.addEventListener('change', () => save({ audioNormalizer: audioNormalizerEl.checked }));
@@ -885,13 +918,25 @@ async function init() {
   restoreAnnotationsEl?.addEventListener('change', () => save({ restoreAnnotations: restoreAnnotationsEl.checked }));
   hideEndCardsEl?.addEventListener('change', () => save({ hideEndCards: hideEndCardsEl.checked }));
   preferredQualityEl.addEventListener('change', () => save({ preferredQuality: preferredQualityEl.value }));
-  blockAV1El.addEventListener('change', () => save({ blockAV1: blockAV1El.checked }));
-  blockVP9El.addEventListener('change', () => save({ blockVP9: blockVP9El.checked }));
+  const showCodecReloadPrompt = () => {
+    if (codecReloadNoteEl) codecReloadNoteEl.hidden = false;
+  };
+  blockAV1El.addEventListener('change', () => {
+    showCodecReloadPrompt();
+    save({ blockAV1: blockAV1El.checked });
+  });
+  blockVP9El.addEventListener('change', () => {
+    showCodecReloadPrompt();
+    save({ blockVP9: blockVP9El.checked });
+  });
   hideInTheaterEl.addEventListener('change', () => save({ hideInTheater: hideInTheaterEl.checked }));
   hideScrollbarEl.addEventListener('change', () => save({ hideScrollbar: hideScrollbarEl.checked }));
   enableInPiPEl.addEventListener('change', () => save({ enableInPiP: enableInPiPEl.checked }));
   removeBlackBarsEl.addEventListener('change', () => save({ removeBlackBars: removeBlackBarsEl.checked }));
-  block60fpsEl.addEventListener('change', () => save({ block60fps: block60fpsEl.checked }));
+  block60fpsEl.addEventListener('change', () => {
+    showCodecReloadPrompt();
+    save({ block60fps: block60fpsEl.checked });
+  });
   audioReactiveEl.addEventListener('change', () => save({ audioReactive: audioReactiveEl.checked }));
   screenXModeEl?.addEventListener('change', () => {
     syncScreenXLock(screenXModeEl.checked);
@@ -939,18 +984,28 @@ async function init() {
       checkMatchingGlowPreset();
     });
 
+    el.addEventListener('change', async () => {
+      const value = Number(el.value);
+      cancelPendingWrites([key]);
+      setOutput(key, value);
+      checkMatchingGlowPreset();
+      await save({ [key]: value });
+    });
+
     if (numEl) {
-      numEl.addEventListener('change', () => {
+      numEl.addEventListener('change', async () => {
         let value = Number(numEl.value);
         const min = Number(numEl.min);
         const max = Number(numEl.max);
         if (!Number.isFinite(value)) value = AURA_DEFAULTS[key];
         if (value < min) value = min;
         if (value > max) value = max;
-        numEl.value = value;
         el.value = value;
-        queueSave(key, value);
+        const snapped = Number(el.value);
+        numEl.value = snapped;
+        cancelPendingWrites([key]);
         checkMatchingGlowPreset();
+        await save({ [key]: snapped });
       });
     }
   }

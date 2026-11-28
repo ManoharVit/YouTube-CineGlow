@@ -35,15 +35,105 @@
   let dataArray = null;
   let currentVideo = null;
   const videoSources = new WeakMap();
+  const unsupportedAudioVideos = new WeakSet();
+  const attachedResumeVideos = new Set();
+  const recordingTapNodes = new Set();
   let isKilled = false;
   let onUserInteractionResume = null;
   let onVideoPlaybackResume = null;
-  let boundResumeVideo = null;
 
   const AUDIO_KEYS = [
     'audioNormalizer', 'audioBoost', 'bassBoost', 'vocalBoost',
     'eq60', 'eq250', 'eq1000', 'eq4000', 'eq12000', 'audioReactive'
   ];
+
+  function isWatchPageAllowed() {
+    if (typeof window === 'undefined' || !window.CineGlowPlayer) return true;
+    return window.CineGlowPlayer.isWatchPage !== false;
+  }
+
+  function hasUnsupportedAudioMedia(video) {
+    if (!video || unsupportedAudioVideos.has(video)) return true;
+    if (video.mediaKeys) return true;
+    try {
+      const src = typeof video.currentSrc === 'string' ? video.currentSrc : '';
+      if (
+        src &&
+        !src.startsWith('blob:') &&
+        !src.startsWith('data:') &&
+        !src.startsWith('mediastream:') &&
+        typeof window !== 'undefined' &&
+        window.location?.origin &&
+        window.location.origin !== 'null'
+      ) {
+        const parsed = new URL(src, window.location.origin);
+        if (parsed.origin !== window.location.origin && !video.crossOrigin) {
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function connectRecordingTaps(node) {
+    if (!node || typeof node.connect !== 'function') return;
+    for (const tap of recordingTapNodes) {
+      try { node.connect(tap); } catch (_) {}
+    }
+  }
+
+  function disconnectRecordingTapsFrom(node) {
+    if (!node || typeof node.disconnect !== 'function') return;
+    for (const tap of recordingTapNodes) {
+      try { node.disconnect(tap); } catch (_) {}
+    }
+  }
+
+  function registerRecordingTap(destNode) {
+    if (!destNode || isKilled) return () => {};
+    recordingTapNodes.add(destNode);
+    const activeTapSource = sourceUsesDsp ? (limiterNode || gainNode) : source;
+    if (activeTapSource) {
+      try { activeTapSource.connect(destNode); } catch (_) {}
+    }
+    return () => {
+      recordingTapNodes.delete(destNode);
+      if (limiterNode) {
+        try { limiterNode.disconnect(destNode); } catch (_) {}
+      }
+      if (gainNode) {
+        try { gainNode.disconnect(destNode); } catch (_) {}
+      }
+      if (source) {
+        try { source.disconnect(destNode); } catch (_) {}
+      }
+    };
+  }
+
+  function ensureResumeListenersForVideo(video) {
+    if (!video || attachedResumeVideos.has(video) || typeof video.addEventListener !== 'function') return;
+    if (!onVideoPlaybackResume) {
+      onVideoPlaybackResume = () => {
+        if (audioCtx && audioCtx.state === 'suspended') {
+          Promise.resolve(audioCtx.resume()).catch(() => {});
+        }
+      };
+    }
+    video.addEventListener('play', onVideoPlaybackResume, { passive: true });
+    video.addEventListener('playing', onVideoPlaybackResume, { passive: true });
+    video.addEventListener('volumechange', onVideoPlaybackResume, { passive: true });
+    if (!video._cineGlowEncryptedWatched) {
+      video._cineGlowEncryptedWatched = true;
+      video.addEventListener('encrypted', () => {
+        if (!videoSources.has(video)) {
+          unsupportedAudioVideos.add(video);
+        }
+      }, { once: true, passive: true });
+    }
+    video._cineGlowResumeAttached = true;
+    video._cineGlowResumeHandler = onVideoPlaybackResume;
+    attachedResumeVideos.add(video);
+  }
 
   function isDspEnabled() {
     const boost = Number(settings.audioBoost);
@@ -104,20 +194,45 @@
     if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled)) return;
     if (!video) return;
 
-    // FP-6.1: In attachToPlayer() / initAudio(), only instantiate AudioContext and mediaElementSource
-    // when at least one audio DSP feature is enabled, avoiding unnecessary 5.1/7.1 downmixing & autoplay silence
-    if (!force && !isDspEnabled()) {
-      if (currentVideo === video && !sourceUsesDsp) return;
+    const dspActive = isDspEnabled();
+    const graphActive = needsAudioGraph();
+
+    // If media has DRM/cross-origin restrictions and we haven't created a Web Audio source yet, keep playback native
+    if (!videoSources.has(video) && hasUnsupportedAudioMedia(video)) {
       if (source) {
         try { source.disconnect(); } catch (_) {}
+        source = null;
+        sourceUsesDsp = false;
+      }
+      currentVideo = video;
+      return;
+    }
+
+    // FP-6.1: Only instantiate AudioContext and mediaElementSource when DSP or audio-reactive glow needs it
+    if (!force && !graphActive) {
+      if (currentVideo === video && !sourceUsesDsp) return;
+      if (source) {
+        disconnectRecordingTapsFrom(source);
+        try { source.disconnect(); } catch (_) {}
+      }
+      if (limiterNode) {
+        disconnectRecordingTapsFrom(limiterNode);
       }
       source = videoSources.get(video) || null;
-      if (source && audioCtx) source.connect(audioCtx.destination);
+      if (source && audioCtx) {
+        source.connect(audioCtx.destination);
+        connectRecordingTaps(source);
+      }
       currentVideo = video;
       sourceUsesDsp = false;
       return;
     }
-    if (currentVideo === video && source && sourceUsesDsp) return;
+
+    // Bypass DynamicsCompressorNode when only audioReactive beat sampling is needed so 5.1/7.1 surround stays intact
+    if (!force && !dspActive && settings.audioReactive && currentVideo === video && source && !sourceUsesDsp) {
+      return;
+    }
+    if (dspActive && currentVideo === video && source && sourceUsesDsp) return;
 
     try {
       if (!audioCtx) {
@@ -128,6 +243,13 @@
           return;
         }
         audioCtx = new AudioContextClass({ latencyHint: 'playback' });
+        if (typeof audioCtx.onstatechange !== 'undefined' || 'onstatechange' in audioCtx) {
+          audioCtx.onstatechange = () => {
+            if (!isKilled && currentVideo && !currentVideo.paused && audioCtx?.state === 'suspended') {
+              Promise.resolve(audioCtx.resume()).catch(() => {});
+            }
+          };
+        }
 
         // Preserve 5.1 / 7.1 surround channel layout when supported by output hardware
         if (audioCtx.destination && audioCtx.destination.maxChannelCount > 2) {
@@ -162,34 +284,29 @@
         vocalFilter.gain.value = Number(settings.vocalBoost) || 0;
 
         // 4. 5-Band Music Equalizer Filters
-        // Band 1: 60 Hz Sub-Bass (Low-shelf)
         eqFilter60 = audioCtx.createBiquadFilter();
         eqFilter60.type = 'lowshelf';
         eqFilter60.frequency.value = 60;
         eqFilter60.gain.value = Number(settings.eq60) || 0;
 
-        // Band 2: 250 Hz Low-Mid (Peaking)
         eqFilter250 = audioCtx.createBiquadFilter();
         eqFilter250.type = 'peaking';
         eqFilter250.frequency.value = 250;
         eqFilter250.Q.value = 1.4;
         eqFilter250.gain.value = Number(settings.eq250) || 0;
 
-        // Band 3: 1 kHz Midrange (Peaking)
         eqFilter1000 = audioCtx.createBiquadFilter();
         eqFilter1000.type = 'peaking';
         eqFilter1000.frequency.value = 1000;
         eqFilter1000.Q.value = 1.4;
         eqFilter1000.gain.value = Number(settings.eq1000) || 0;
 
-        // Band 4: 4 kHz High-Mid / Presence (Peaking)
         eqFilter4000 = audioCtx.createBiquadFilter();
         eqFilter4000.type = 'peaking';
         eqFilter4000.frequency.value = 4000;
         eqFilter4000.Q.value = 1.4;
         eqFilter4000.gain.value = Number(settings.eq4000) || 0;
 
-        // Band 5: 12 kHz Treble / Air (High-shelf)
         eqFilter12000 = audioCtx.createBiquadFilter();
         eqFilter12000.type = 'highshelf';
         eqFilter12000.frequency.value = 12000;
@@ -199,9 +316,9 @@
         gainNode = audioCtx.createGain();
         gainNode.gain.value = computeEffectiveGain();
 
-        // 5b. Makeup Gain Node on Compressor Wet Path (+8 dB to +10 dB, +9 dB = 2.818x linear) (FP-6.2)
+        // 5b. Makeup Gain Node on Compressor Wet Path (+9 dB = 2.818x linear) (FP-6.2)
         makeupGainNode = audioCtx.createGain();
-        makeupGainNode.gain.value = Math.pow(10, 9.0 / 20); // +9 dB makeup gain to eliminate normalizer volume drop
+        makeupGainNode.gain.value = Math.pow(10, 9.0 / 20);
 
         // 6. Safety Brickwall Limiter (prevents digital clipping on heavy bass/volume boost)
         limiterNode = audioCtx.createDynamicsCompressor();
@@ -221,17 +338,15 @@
         window.CineGlowAudioDataArray = dataArray;
         window.CineGlowAudioCtx = audioCtx;
         window.CineGlowAudioGainNode = gainNode;
+        window.CineGlowAudioOutputNode = limiterNode;
 
         // --- Wire Node Connections ---
-        // Normalizer wet path with makeup gain (+8 dB to +10 dB) (FP-6.2)
         compressor.connect(makeupGainNode);
         makeupGainNode.connect(compressedGain);
 
-        // Connect both dry and wet paths into the Bass Booster
         normalizerGain.connect(bassFilter);
         compressedGain.connect(bassFilter);
 
-        // DSP Filter Chain in Series
         bassFilter.connect(vocalFilter);
         vocalFilter.connect(eqFilter60);
         eqFilter60.connect(eqFilter250);
@@ -239,27 +354,27 @@
         eqFilter1000.connect(eqFilter4000);
         eqFilter4000.connect(eqFilter12000);
 
-        // Connect EQ into Volume Gain, then through Limiter to Destination & Side-Chain Analyser
         eqFilter12000.connect(gainNode);
         gainNode.connect(limiterNode);
         limiterNode.connect(audioCtx.destination);
         limiterNode.connect(analyser);
 
-        // Auto-resume AudioContext on user interaction to comply with autoplay policy
+        // Auto-resume AudioContext on user interaction in capture phase so stopPropagation controls still resume
         if (!onUserInteractionResume && typeof window !== 'undefined') {
           onUserInteractionResume = () => {
             if (audioCtx && audioCtx.state === 'suspended') {
               Promise.resolve(audioCtx.resume()).catch(() => {});
             }
           };
-          window.addEventListener('click', onUserInteractionResume, { passive: true });
-          window.addEventListener('keydown', onUserInteractionResume, { passive: true });
-          window.addEventListener('pointerdown', onUserInteractionResume, { passive: true });
-          window.addEventListener('touchstart', onUserInteractionResume, { passive: true });
+          window.addEventListener('click', onUserInteractionResume, { capture: true, passive: true });
+          window.addEventListener('keydown', onUserInteractionResume, { capture: true, passive: true });
+          window.addEventListener('pointerdown', onUserInteractionResume, { capture: true, passive: true });
+          window.addEventListener('touchstart', onUserInteractionResume, { capture: true, passive: true });
         }
       }
 
       if (source) {
+        disconnectRecordingTapsFrom(source);
         try {
           source.disconnect();
         } catch (_) {}
@@ -272,51 +387,53 @@
         videoSource = audioCtx.createMediaElementSource(video);
         videoSources.set(video, videoSource);
       } else {
+        disconnectRecordingTapsFrom(videoSource);
         try {
           videoSource.disconnect();
         } catch (_) {}
       }
 
-      videoSource.connect(normalizerGain);
-      videoSource.connect(compressor);
+      if (dspActive || force) {
+        disconnectRecordingTapsFrom(videoSource);
+        videoSource.connect(normalizerGain);
+        videoSource.connect(compressor);
+        connectRecordingTaps(limiterNode);
+        sourceUsesDsp = true;
+      } else {
+        // Audio-reactive only: preserve native multi-channel stream via direct destination connection
+        disconnectRecordingTapsFrom(limiterNode);
+        videoSource.connect(audioCtx.destination);
+        if (analyser) videoSource.connect(analyser);
+        connectRecordingTaps(videoSource);
+        sourceUsesDsp = false;
+      }
 
       source = videoSource;
-      sourceUsesDsp = true;
       currentVideo = video;
       video.cineGlowAudioAttached = true;
 
-      // Auto-resume AudioContext on playback to comply with autoplay policy
-      if (!video._cineGlowResumeAttached) {
-        onVideoPlaybackResume = () => {
-          if (audioCtx && audioCtx.state === 'suspended') {
-            Promise.resolve(audioCtx.resume()).catch(() => {});
-          }
-        };
-        video.addEventListener('play', onVideoPlaybackResume);
-        video.addEventListener('playing', onVideoPlaybackResume);
-        video.addEventListener('volumechange', onVideoPlaybackResume);
-        video._cineGlowResumeAttached = true;
-        video._cineGlowResumeHandler = onVideoPlaybackResume;
-        boundResumeVideo = video;
-      }
+      ensureResumeListenersForVideo(video);
       if (!video.paused && audioCtx.state === 'suspended') {
         Promise.resolve(audioCtx.resume()).catch(() => {});
       }
 
       updateAudioParams();
     } catch (err) {
+      unsupportedAudioVideos.add(video);
       console.error('[CineGlow Audio] Failed to initialize AudioContext:', err);
     }
   }
 
   function computeEffectiveGain() {
     const boostVal = settings.audioBoost !== undefined && !isNaN(Number(settings.audioBoost)) ? Number(settings.audioBoost) : 100;
-    const rawGain = Math.max(0, boostVal) / 100;
+    const clampedBoost = Math.max(0, Math.min(300, boostVal));
+    return clampedBoost / 100;
+  }
 
-    // FP-6.4: Rely on the downstream safety brickwall limiterNode (threshold -1 dB, ratio 20:1) to prevent
-    // digital clipping rather than applying broadband headroom attenuation across the master mix when
-    // bass/vocal/EQ boost is active. This ensures boosting bass does not muffle vocals and dialogue across the master mix.
-    return rawGain;
+  function clampEqDb(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(-12, Math.min(12, n));
   }
 
   function updateAudioParams() {
@@ -350,20 +467,21 @@
     }
 
     // 5. 5-Band Music Equalizer (-12 to +12 dB each)
-    if (eqFilter60) eqFilter60.gain.setTargetAtTime(Number(settings.eq60) || 0, t, 0.02);
-    if (eqFilter250) eqFilter250.gain.setTargetAtTime(Number(settings.eq250) || 0, t, 0.02);
-    if (eqFilter1000) eqFilter1000.gain.setTargetAtTime(Number(settings.eq1000) || 0, t, 0.02);
-    if (eqFilter4000) eqFilter4000.gain.setTargetAtTime(Number(settings.eq4000) || 0, t, 0.02);
-    if (eqFilter12000) eqFilter12000.gain.setTargetAtTime(Number(settings.eq12000) || 0, t, 0.02);
+    if (eqFilter60) eqFilter60.gain.setTargetAtTime(clampEqDb(settings.eq60), t, 0.02);
+    if (eqFilter250) eqFilter250.gain.setTargetAtTime(clampEqDb(settings.eq250), t, 0.02);
+    if (eqFilter1000) eqFilter1000.gain.setTargetAtTime(clampEqDb(settings.eq1000), t, 0.02);
+    if (eqFilter4000) eqFilter4000.gain.setTargetAtTime(clampEqDb(settings.eq4000), t, 0.02);
+    if (eqFilter12000) eqFilter12000.gain.setTargetAtTime(clampEqDb(settings.eq12000), t, 0.02);
   }
 
   // Hook into the central player manager to find the video element
   function attachToPlayer() {
     if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled)) return;
     if (typeof window !== 'undefined' && window.CineGlowPlayer) {
-      if (window.CineGlowPlayer.video) {
+      if (window.CineGlowPlayer.video && isWatchPageAllowed()) {
         initAudio(window.CineGlowPlayer.video);
       } else if (source) {
+        disconnectRecordingTapsFrom(source);
         try {
           source.disconnect();
         } catch (_) {}
@@ -380,13 +498,17 @@
     isKilled = true;
     if (typeof window !== 'undefined') window.CineGlowKilled = true;
 
-    // 1. FP-6.3: In teardownKillSwitch(), do NOT call audioCtx.close(), which permanently severs audio
-    // from the HTMLMediaElement under W3C Web Audio spec. Instead, bypass DSP by connecting
-    // source.connect(audioCtx.destination), setting wetGain to 0, and dryGain to 1.
+    // 1. FP-6.3: Bypass DSP without calling audioCtx.close() and resume suspended context so audio plays natively
     if (source && audioCtx) {
+      disconnectRecordingTapsFrom(source);
+      if (limiterNode) disconnectRecordingTapsFrom(limiterNode);
       try { source.disconnect(); } catch (_) {}
       try { source.connect(audioCtx.destination); } catch (_) {}
+      if (audioCtx.state === 'suspended') {
+        try { Promise.resolve(audioCtx.resume()).catch(() => {}); } catch (_) {}
+      }
     }
+    recordingTapNodes.clear();
 
     if (compressedGain && compressedGain.gain) {
       try { compressedGain.gain.value = 0; } catch (_) {}
@@ -404,6 +526,8 @@
       window.CineGlowAudioDataArray = null;
       window.CineGlowAudioCtx = null;
       window.CineGlowAudioGainNode = null;
+      window.CineGlowAudioOutputNode = null;
+      window.CineGlowAudioRegisterTap = null;
     }
 
     // 3. Detach storage listener
@@ -413,43 +537,40 @@
       } catch (_) {}
     }
 
-    // 4. Detach video flags and collect videos before clearing currentVideo
-    const videosToClean = [];
+    // 4. Detach video flags and collect all videos before clearing
+    const videosToClean = new Set(attachedResumeVideos);
     if (currentVideo) {
-      videosToClean.push(currentVideo);
+      videosToClean.add(currentVideo);
       currentVideo.cineGlowAudioAttached = false;
       currentVideo = null;
-    }
-    if (boundResumeVideo && !videosToClean.includes(boundResumeVideo)) {
-      videosToClean.push(boundResumeVideo);
     }
 
     // 5. Remove window interaction listeners
     if (onUserInteractionResume && typeof window !== 'undefined') {
       try {
-        window.removeEventListener('click', onUserInteractionResume, { passive: true });
-        window.removeEventListener('keydown', onUserInteractionResume, { passive: true });
-        window.removeEventListener('pointerdown', onUserInteractionResume, { passive: true });
-        window.removeEventListener('touchstart', onUserInteractionResume, { passive: true });
+        window.removeEventListener('click', onUserInteractionResume, { capture: true, passive: true });
+        window.removeEventListener('keydown', onUserInteractionResume, { capture: true, passive: true });
+        window.removeEventListener('pointerdown', onUserInteractionResume, { capture: true, passive: true });
+        window.removeEventListener('touchstart', onUserInteractionResume, { capture: true, passive: true });
       } catch (_) {}
       onUserInteractionResume = null;
     }
 
-    // 6. Remove video playback resume listeners
+    // 6. Remove video playback resume listeners from all previously attached videos
     for (const v of videosToClean) {
       const handler = v._cineGlowResumeHandler || onVideoPlaybackResume;
       if (handler && typeof v.removeEventListener === 'function') {
         try {
-          v.removeEventListener('play', handler);
-          v.removeEventListener('playing', handler);
-          v.removeEventListener('volumechange', handler);
+          v.removeEventListener('play', handler, { passive: true });
+          v.removeEventListener('playing', handler, { passive: true });
+          v.removeEventListener('volumechange', handler, { passive: true });
         } catch (_) {}
       }
       v._cineGlowResumeAttached = false;
       delete v._cineGlowResumeHandler;
     }
+    attachedResumeVideos.clear();
     onVideoPlaybackResume = null;
-    boundResumeVideo = null;
 
     // 7. Remove player state listener
     if (typeof window !== 'undefined' && window.CineGlowPlayer && typeof window.CineGlowPlayer.removeEventListener === 'function') {
@@ -497,6 +618,7 @@
   window.CineGlowAudioInit = (v, force = true) => initAudio(v, force);
   window.CineGlowAudioGetActiveSource = () => source;
   window.CineGlowAudioGetVideoSource = (v) => videoSources.get(v);
+  window.CineGlowAudioRegisterTap = registerRecordingTap;
   window.CineGlowAudioTeardown = teardownKillSwitch;
   window.CineGlowAudioIsDspEnabled = isDspEnabled;
   window.CineGlowAudioGetMakeupGainNode = () => makeupGainNode;

@@ -1,22 +1,29 @@
 # CineGlow Pro for YouTube (v3.0.0)
 
+[![Install on Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install%20CineGlow%20Pro-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/kfpebocfocjcmkgbgohobgailefaiogj?utm_source=item-share-cb)
+
 CineGlow adds soft reactive lighting around the YouTube player using colours sampled from the video as it plays—either via 4-sided **ScreenX Mode** (default ON) or customizable **Classic Mode** ambient glow. It runs in Chrome without extra hardware.
+
+**[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/kfpebocfocjcmkgbgohobgailefaiogj?utm_source=item-share-cb)**
 
 There are playback tools too: a 5-band equaliser, Volume Normalizer (default ON), volume/bass/vocal boost, a speed menu, A-B section looper, Stats HUD, screenshots, video recording, ad/sponsor skipping, and clean theatre/focus layouts. Most controls live in the live-tinted popup; the floating player toolbar puts watching actions within reach.
 
 ## See it in use
 
-| ![Ambient lighting around the player](store_assets/screenshot_1_ambient_lighting.png) | ![Playback and precision speed settings](store_assets/screenshot_2_playback_settings.png) |
-|:---:|:---:|
-| Glow follows the video colours | Playback, precision speed, and lighting tools |
+![ScreenX 4-sided reactive ambient lighting around the YouTube player](store_assets/screenshot_6_screenx_glow.png)
+*4-sided ScreenX reactive glow blending video edge colours seamlessly onto the watch page.*
 
-| ![Playback statistics](store_assets/screenshot_3_stats_overlay.png) | ![Theatre layout](store_assets/screenshot_4_theatre_mode.png) |
+| ![Live-tinted CineGlow v3.0.0 popup controls](store_assets/screenshot_1_ambient_lighting.png) | ![Floating player toolbar, 4K frame snap, SponsorBlock, and ultrawide fill](store_assets/screenshot_5_frame_snap.png) |
 |:---:|:---:|
-| Frame rate, resolution, and codec details | A centred player with fewer distractions |
+| Live-tinted `Glow \| Video \| Audio \| Tools` popup (`ScreenX Mode`, presets, edge toggles) | Floating toolbar with `3840×2160` 4K PNG snap, SponsorBlock timeline bar, and Fill Ultrawide Screen |
 
-| ![Letterbox auto-crop](store_assets/screenshot_autocrop_blackbars.png) | ![Floating player toolbar](store_assets/screenshot_5_frame_snap.png) |
+| ![Playback and precision speed settings](store_assets/screenshot_2_playback_settings.png) | ![Playback statistics](store_assets/screenshot_3_stats_overlay.png) |
 |:---:|:---:|
-| Auto-detect and crop black bars | Picture-in-picture, speed, screenshot, and recording controls |
+| Precision playback speed, audio DSP, and recording HUD | Real-time FPS, frame-drop, resolution, and codec Stats HUD |
+
+| ![Theatre layout](store_assets/screenshot_4_theatre_mode.png) | ![Letterbox auto-crop](store_assets/screenshot_autocrop_blackbars.png) |
+|:---:|:---:|
+| Distraction-free theatre framing | Auto-detect and crop letterbox black bars |
 
 ## What's new in version 3.0.0
 
@@ -29,7 +36,7 @@ Everything shipped after tag `v2.4.0` (`2026-11-12`) is part of **3.0.0**:
 - **Opt-in `Hide AI Videos` (`hideAiVideos`, off by default):** Filters feed and sidebar cards via YouTube's official synthetic/altered-content badges and MAIN-world Polymer `.data` / `ytInitialData` disclosures (sparing normal video titles) and pauses disclosed watch-page videos with **Skip to Next** and **Watch Anyway** controls (`content/hide-ai.js`, `content/main-world.js`).
 - **End Screens, Shorts, Dislikes & AdBlock refinements:** **Hide End Screens** (`hideEndCards`, default ON) now also suppresses `.ytp-cards-teaser` and `.ytp-cards-button` overlays inside the player while AdBlock leaves creator info cards intact when end-screen hiding is off and removes anti-adblock enforcement backdrop scrims; **Hide Shorts** (`content/hide-shorts.js`) adds a `MutationObserver`-backed DOM fallback that un-hides recycled regular cards and scopes click interception to exact `/shorts` routes; **Return Dislikes** (`content/return-dislikes.js`) keys counts to the active video ID across recycled Shorts slide nodes.
 - **Overlay-tolerant `Auto-Crop Black Bars`, A-B Looper & Lights Out refinements:** Crops via `clipPath` inset, tolerates corner watermarks and bottom subtitles inside black bars, prevents 4-edge miniature crops, releases within 2 frames when active content returns, locks unfocused secondary-monitor playback in ~6s, and hardens stalled load / `canplay` autoplay recovery while keeping `Fill Ultrawide Screen` (`scale(1.34)`) and fullscreen rendering unclipped; A-B Looper adds a precision loop boundary timer, `"Set Point A first ([)"` toast, and Shadow DOM `pointer-events: none` host scoping; Lights Out raises default dimming to `95%` with zero-opacity click-through protection.
-- **Core reliability, MV3 hardening & expanded test suite:** `manifest.json` `exclude_matches` for `studio`/`accounts`/`consent` YouTube subdomains and updated host permissions (`sponsor.ajay.app`, `storage.googleapis.com`), Shadow DOM stats HUD styling (`stats-overlay.js`), centralized MV3 message authorization (`authorizeApiMessage`), annotation video ID format validation, serialized annotation LRU cache eviction, `AbortSignal`-aware network backoff (`shared/network-backoff.js`), URL-parsed `fetch` interception, `WeakSet` cycle guards, identity-checked `main-world.js` teardown, on-demand `captureStream(0)` recording, hardened helper scripts, and `469` automated tests across `89` suites (`npm test`).
+- **Core reliability, MV3 hardening & expanded test suite:** `manifest.json` `exclude_matches` for `studio`/`accounts`/`consent` YouTube subdomains and updated host permissions (`sponsor.ajay.app`, `storage.googleapis.com`), Shadow DOM stats HUD styling (`stats-overlay.js`), centralized MV3 message authorization (`authorizeApiMessage`), annotation video ID format validation, serialized annotation LRU cache eviction, `AbortSignal`-aware network backoff (`shared/network-backoff.js`), URL-parsed `fetch` interception, `WeakSet` cycle guards, identity-checked `main-world.js` teardown, on-demand `captureStream(0)` recording, hardened helper scripts, and `493` automated tests across `91` suites (`npm test`).
 
 ## What's new in version 2.4.0
 
@@ -61,11 +68,11 @@ Everything shipped after tag `v2.4.0` (`2026-11-12`) is part of **3.0.0**:
 
 The **Glow** tab runs lighting in either **ScreenX Mode** (default ON — a `640×360` 4-sided edge extension using a tuned cinema profile) or **Classic Mode** (`128×72` canvas with `Subtle`, `Balanced`, `Vivid`, and `Custom` presets).
 
-**Active Edges**, **Fade-In**, **Picture-in-Picture Glow**, and **Refresh Rate** (`15 / 30 / 60 fps`) remain active in ScreenX Mode. Turn off ScreenX Mode to unlock Classic presets, Intensity, Spread, Smoothness, Blur Radius, Saturation, Contrast, Brightness, and Bass-Reactive Glow.
+**Active Edges**, **Fade-In**, **PiP Glow**, and **Refresh Rate** (`15 / 30 / 60 fps`) remain active in ScreenX Mode. Turn off ScreenX Mode to unlock Classic presets, Intensity, Spread, Smoothness, Blur Radius, Saturation, Contrast, Brightness, and Bass-Reactive Glow.
 
 ### Video and layout
 
-- **Auto Video Quality** (`1080p` default, or `720p` / `1440p` / `4K` / `Max`) and **Default Playback Speed** (`0.1×`–`2×`, clickable/double-click `1.0×` reset, up to `10×` from the floating menu).
+- **Lock Video Quality** (opt-in; `Resolution` set to `1080p` by default, or `720p` / `1440p` / `4K` / `Max`) and **Default Playback Speed** (`0.1×`–`2×`, clickable/double-click `1.0×` reset, up to `10×` from the floating menu).
 - **Auto-Crop Black Bars** detects and trims dark letterbox/pillarbox borders cleanly (default ON). **Fill Ultrawide Screen** zooms 21:9 videos (`1.34×`) inside the player container.
 - **Clean Theater Mode** hides the YouTube masthead (hover at the top edge to reveal) and recommendations around the centred player.
 - **Hide Scrollbar** removes the YouTube page scrollbar (default ON).
@@ -109,13 +116,21 @@ The draggable stats panel shows display and video frame rates, dropped frames, g
 - **Hide Shorts** removes Shorts shelves, feeds, and sidebar entries, and redirects `/shorts/<id>` links to `/watch`.
 - **Hide AI Videos** (opt-in) hides feed cards carrying YouTube's official AI/synthetic-content disclosure badges and pauses disclosed watch-page videos with **Skip to Next** and **Watch Anyway** actions.
 - **Hide End Screens** (`true` by default) removes end-card overlays plus top-right `.ytp-cards-teaser` / `.ytp-cards-button` player overlays.
-- **Classic Annotations** (opt-in) restores archived notes, speech bubbles, and spotlights where available.
+- **Restore Annotations** (opt-in) restores archived notes, speech bubbles, and spotlights where available.
 - **Ad Blocker** (default ON) skips ads, prunes ad payloads, dismisses anti-adblock enforcement backdrops, and applies bundled ad and tracker DNR rules (`rules/adblock.json`).
 - **SponsorBlock** (`Auto-skip` or `16x Fast-forward`, default ON) marks and skips sponsored segments (plus chapter fallback) with Undo support.
 
 YouTube changes its player and page layout regularly, so features that depend on those elements may need updates.
 
-## Install locally
+## Install
+
+### Chrome Web Store (recommended)
+
+Install the signed release directly in Chrome, Edge, Brave, or any Chromium browser:
+
+- **[CineGlow Pro for YouTube — Chrome Web Store](https://chromewebstore.google.com/detail/kfpebocfocjcmkgbgohobgailefaiogj?utm_source=item-share-cb)**
+
+### Install locally (development)
 
 1. Clone the repository:
 
@@ -131,7 +146,11 @@ The manifest declares Chrome 111 as the minimum version. Individual media and re
 
 ## Verify & package
 
-- Run the automated test suite (`469` tests across `89` suites): `npm test`
+- Run static lint & MV3 safety checks: `npm run lint`
+- Run the automated test suite (`493` tests across `91` suites): `npm test`
+- Run the Hide AI detector evaluation gate (`21` cases): `npm run eval:hide-ai`
+- Verify unpacked and release zip size budgets: `npm run check:size`
+- Run the real-Chromium MV3 E2E smoke test on the local SPA fixture: `npm run test:e2e`
 - Launch Chrome with the extension unpacked in an isolated profile: `npm run test:local`
 - Build the release archive (`YouTube-CineGlow-v3.0.0.zip`): `npm run package`
 
@@ -184,7 +203,8 @@ popup/                     Live-tinted Glow | Video | Audio | Tools settings pop
 shared/                    Shared defaults (defaults.js) and retry/backoff helpers (network-backoff.js)
 rules/adblock.json         Bundled ad and tracker request rules
 enterprise/                Enterprise MDM policy profiles and rollout runbooks
-test/                      Node-based unit and enterprise coexistence test suite
+scripts/                   Lint, bundle-size, Hide-AI eval, and Chromium E2E smoke scripts
+test/                      Node-based unit, eval, and enterprise coexistence test suite
 tools/                     Local test launcher and asset generation utilities
 store_assets/              Store screenshots and promotional images
 ```

@@ -5,7 +5,7 @@
 This operational runbook governs the execution, real-time health monitoring, incident triage, and contingency rollback protocols for **Phase 5: Global Production Rollout (Ring 2)** of **CineGlow Pro for YouTube** (`v3.0.0`).
 
 - **Target Release Package**: `YouTube-CineGlow-v3.0.0.zip`
-- **Package SHA-256 Digest**: `153ea0b4a4884f80f3cf3bf9beb2c2bc4bdf0c67d35ee60231147fa056cce904`
+- **Package SHA-256 Digest**: `e77456d837e29305a273ce1960a5aed2b5c007d8eb9ec58c7071d39fcf40b623`
 - **Lead Architect / Developer**: Giri Manohar Vemula (https://www.linkedin.com/in/manoharv511)
 - **Deployment Strategy**: 20% daily regional increments over 5 consecutive business days via Chrome Enterprise policy (`ExtensionInstallForcelist`).
 

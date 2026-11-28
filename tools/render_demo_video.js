@@ -14,9 +14,9 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const puppeteer = require('puppeteer');
 
-const DURATION_SEC = 48.0;
+const DURATION_SEC = 96.0;
 const FPS = 30;
-const TOTAL_FRAMES = Math.round(DURATION_SEC * FPS); // 1,440 frames
+const TOTAL_FRAMES = Math.round(DURATION_SEC * FPS); // 2,880 frames
 const WIDTH = 1920;
 const HEIGHT = 1080;
 

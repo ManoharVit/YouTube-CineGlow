@@ -56,7 +56,7 @@
   function scheduleNextLoopCheck() {
     clearLoopBoundaryTimer();
     if (isKilled || !video || !isLooping || pointA === null || pointB === null) return;
-    if (video.paused || video.ended || video.seeking) return;
+    if (video.paused || video.ended || video.seeking || window.CineGlowPlayer?.isAdShowing) return;
 
     const remainingSec = pointB - video.currentTime;
     const rate = Math.max(MIN_PLAYBACK_RATE, video.playbackRate || 1);
@@ -67,6 +67,7 @@
       loopBoundaryTimer = 0;
       onTimeUpdate();
     }, delayMs);
+    if (typeof loopBoundaryTimer?.unref === 'function') loopBoundaryTimer.unref();
   }
 
   function ensureShadowHUD() {
@@ -294,7 +295,8 @@
     const progressBar = player ? player.querySelector('.ytp-progress-bar, .ytp-progress-list') : document.querySelector('.ytp-progress-bar');
     if (!progressBar) return;
 
-    if (!rangeOverlayEl) {
+    if (!rangeOverlayEl || !rangeOverlayEl.isConnected) {
+      rangeOverlayEl?.remove();
       rangeOverlayEl = document.createElement('div');
       rangeOverlayEl.className = 'cineglow-ab-range-overlay';
       Object.assign(rangeOverlayEl.style, {
@@ -376,6 +378,10 @@
 
   function jumpToLoopStart(resumePlayback = false) {
     if (!video || pointA === null) return;
+    window.CineGlowAbLoopSeekTarget = {
+      target: pointA,
+      expiresAt: Date.now() + 1500
+    };
     video.currentTime = pointA;
     loopCount++;
     updateHUD();
@@ -397,6 +403,7 @@
   function onVideoEnded() {
     clearLoopBoundaryTimer();
     if (isKilled || !video || !isLooping || pointA === null || pointB === null) return;
+    if (window.CineGlowPlayer?.isAdShowing) return;
     if (Number.isFinite(video.duration) && pointB >= video.duration - 0.35) {
       jumpToLoopStart(true);
     }
@@ -440,7 +447,15 @@
   }
 
   window.addEventListener('keydown', (e) => {
-    if (isKilled || !settings.abLoopEnabled || isInputFocused(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isKilled || !settings.abLoopEnabled || e.isComposing || e.keyCode === 229 || e.repeat || isInputFocused(e)) return;
+    if (e.metaKey) return;
+    if (e.ctrlKey && !e.altKey) return;
+    if (e.altKey && e.key !== '[' && e.key !== ']' && e.key !== '\\') return;
+
+    const isWatchContext = window.CineGlowPlayer
+      ? Boolean(window.CineGlowPlayer.isWatchPage)
+      : /^\/watch|^\/live\//.test(window.location?.pathname || '');
+    if (!isWatchContext) return;
 
     if (e.key === '[') {
       e.preventDefault();
@@ -451,8 +466,18 @@
     } else if (e.key === '\\') {
       e.preventDefault();
       toggleLoop();
-    } else if ((e.key === 'Backspace' || e.key === 'Escape') && (pointA !== null || pointB !== null)) {
+    } else if (e.key === 'Backspace' && (pointA !== null || pointB !== null)) {
       if (e.target?.closest?.('#movie_player')) {
+        e.preventDefault();
+        resetLoop();
+      }
+    } else if (e.key === 'Escape' && (pointA !== null || pointB !== null)) {
+      const hasOpenMenu = Array.from(document.querySelectorAll('.ytp-settings-menu, .cineglow-speed-menu, .cineglow-record-menu, tp-yt-paper-dialog:not([aria-hidden="true"])')).some((el) => {
+        if (!el) return false;
+        const style = typeof getComputedStyle === 'function' ? getComputedStyle(el) : el.style;
+        return style?.display !== 'none' && style?.visibility !== 'hidden' && (!el.getClientRects || el.getClientRects().length > 0);
+      });
+      if (!hasOpenMenu) {
         e.preventDefault();
         resetLoop();
       }

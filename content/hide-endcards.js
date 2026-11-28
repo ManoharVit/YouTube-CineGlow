@@ -51,9 +51,15 @@
       }
       syncDocumentAttr();
       if (enabled) {
-        checkAndHide();
+        const player = currentPlayer || document.querySelector('#movie_player, .html5-video-player');
+        if (player) {
+          setupPlayer(player);
+        } else {
+          checkAndHide();
+        }
       } else {
         const player = currentPlayer || document.querySelector('#movie_player, .html5-video-player');
+        teardown();
         restoreHiddenOverlays(player, `.ytp-ce-element, ${CARD_SELECTOR}`);
       }
     } catch (err) {
@@ -76,10 +82,17 @@
       if (enabled) {
         userRevealed = false;
         syncDocumentAttr();
-        checkAndHide();
+        const player = currentPlayer || document.querySelector('#movie_player, .html5-video-player');
+        if (player) {
+          setupPlayer(player);
+        } else {
+          checkAndHide();
+        }
       } else {
+        const player = currentPlayer || document.querySelector('#movie_player, .html5-video-player');
         syncDocumentAttr();
-        restoreHiddenOverlays(currentPlayer, `.ytp-ce-element, ${CARD_SELECTOR}`);
+        teardown();
+        restoreHiddenOverlays(player, `.ytp-ce-element, ${CARD_SELECTOR}`);
       }
     }
   };
@@ -249,11 +262,6 @@
     if (window.CineGlowPlayer.isWatchPage && window.CineGlowPlayer.player) {
       onPlayerState({ detail: window.CineGlowPlayer });
     }
-  }
-
-  const existingPlayer = document.querySelector('#movie_player, .html5-video-player');
-  if (existingPlayer) {
-    setupPlayer(existingPlayer);
   }
 
   loadSettings();

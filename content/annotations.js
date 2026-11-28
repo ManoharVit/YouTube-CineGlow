@@ -128,7 +128,7 @@
     const rawVal = urlEl.getAttribute('value') || '';
     if (!rawVal) return null;
 
-    if (rawVal.includes('#t=') || (rawVal.includes('v=') && rawVal.includes(videoId))) {
+    if ((!rawVal.includes('v=') || rawVal.includes(videoId)) && rawVal.includes('#t=')) {
       const match = rawVal.match(/#t=([^&]+)/);
       if (match) {
         const seconds = parseTime(match[1]);
@@ -272,7 +272,10 @@
 
         if (item.action.type === 'seek' && currentVideo) {
           currentVideo.currentTime = item.action.seconds;
-          try { currentVideo.play(); } catch (_) {}
+          try {
+            const p = currentVideo.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch (_) {}
         } else if (item.action.type === 'url') {
           try {
             if (typeof item.action.url === 'string' && !item.action.url.startsWith('//')) {
@@ -403,9 +406,11 @@
     if (isAdPlaying) overlayContainer.style.display = 'none';
     player.appendChild(overlayContainer);
 
-    resizeObserver = new ResizeObserver(() => updateLayout());
-    resizeObserver.observe(player);
-    if (video) resizeObserver.observe(video);
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => updateLayout());
+      resizeObserver.observe(player);
+      if (video) resizeObserver.observe(video);
+    }
 
     if (video) {
       video.addEventListener('timeupdate', onTimeTick, { passive: true });

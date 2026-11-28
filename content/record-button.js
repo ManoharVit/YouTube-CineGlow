@@ -681,7 +681,14 @@
               combined.set(matroska, before.length);
               combined.set(after, before.length + matroska.length);
               if (combined[4] >= 0x80) {
-                combined[4] = combined[4] + (matroska.length - (1 + dLen));
+                const newEbmlSize = combined[4] + (matroska.length - (1 + dLen));
+                if (newEbmlSize <= 0xfe) {
+                  combined[4] = newEbmlSize;
+                } else {
+                  return blob;
+                }
+              } else {
+                return blob;
               }
               headerBeforeInfo = combined;
               break;
@@ -773,8 +780,20 @@
     let rvfcHandle = null;
     let rafHandle = null;
 
+    function cancelPendingFrame() {
+      if (rvfcHandle && 'cancelVideoFrameCallback' in video) {
+        try { video.cancelVideoFrameCallback(rvfcHandle); } catch (_) {}
+        rvfcHandle = null;
+      }
+      if (rafHandle) {
+        cancelAnimationFrame(rafHandle);
+        rafHandle = null;
+      }
+    }
+
     function renderFrame(now = performance.now()) {
       if (!isDrawing) return;
+      cancelPendingFrame();
       if (video.readyState >= 2 && !video.paused) {
         pushCanvasFrame(now);
       }
@@ -788,8 +807,12 @@
     renderFrame();
 
     const pipeAc = new AbortController();
-    video.addEventListener('play', () => { if (isDrawing) renderFrame(); }, { passive: true, signal: pipeAc.signal });
-    video.addEventListener('playing', () => { if (isDrawing) renderFrame(); }, { passive: true, signal: pipeAc.signal });
+    video.addEventListener('play', () => {
+      if (isDrawing && !rvfcHandle && !rafHandle) renderFrame();
+    }, { passive: true, signal: pipeAc.signal });
+    video.addEventListener('playing', () => {
+      if (isDrawing && !rvfcHandle && !rafHandle) renderFrame();
+    }, { passive: true, signal: pipeAc.signal });
     video.addEventListener('seeked', () => {
       if (isDrawing && video.readyState >= 2) {
         lastFrameSentAt = 0;
@@ -800,50 +823,86 @@
     canvasPipelineCleanup = () => {
       isDrawing = false;
       pipeAc.abort();
-      if (rvfcHandle && 'cancelVideoFrameCallback' in video) {
-        try { video.cancelVideoFrameCallback(rvfcHandle); } catch (_) {}
-        rvfcHandle = null;
-      }
-      if (rafHandle) {
-        cancelAnimationFrame(rafHandle);
-        rafHandle = null;
-      }
+      cancelPendingFrame();
     };
 
-    let audioTrack = null;
-    try {
-      const captureFn = typeof video.captureStream === 'function'
-        ? video.captureStream.bind(video)
-        : (typeof video.mozCaptureStream === 'function' ? video.mozCaptureStream.bind(video) : null);
-
-      if (captureFn) {
-        const rawStream = captureFn();
-        rawStream.getVideoTracks().forEach((t) => t.stop());
-        const aTracks = rawStream.getAudioTracks();
-        if (aTracks.length > 0) {
-          audioTrack = aTracks[0];
-        }
-      }
-    } catch (err) {
-      console.warn('[CineGlow Record] Audio captureStream failed:', err);
-    }
-
-    if (!audioTrack && window.CineGlowAudioCtx && window.CineGlowAudioGainNode) {
+    const connectWebAudioTap = () => {
+      if (!window.CineGlowAudioCtx) return null;
       try {
-        const gainNodeRef = window.CineGlowAudioGainNode;
-        const dest = window.CineGlowAudioCtx.createMediaStreamDestination();
-        gainNodeRef.connect(dest);
+        const audioCtx = window.CineGlowAudioCtx;
+        if (audioCtx.state === 'suspended') {
+          Promise.resolve(audioCtx.resume()).catch(() => {});
+        }
+        const dest = audioCtx.createMediaStreamDestination();
+        if (typeof window.CineGlowAudioRegisterTap === 'function') {
+          const unregister = window.CineGlowAudioRegisterTap(dest);
+          const aTracks = dest.stream.getAudioTracks();
+          if (aTracks.length > 0) {
+            audioTapCleanup = () => {
+              try { unregister(); } catch (_) {}
+              dest.stream.getTracks().forEach((t) => t.stop());
+            };
+            return aTracks[0];
+          }
+          try { unregister(); } catch (_) {}
+          dest.stream.getTracks().forEach((t) => t.stop());
+          return null;
+        }
+        const tapNode = window.CineGlowAudioOutputNode || window.CineGlowAudioGainNode;
+        if (!tapNode) return null;
+        tapNode.connect(dest);
         const aTracks = dest.stream.getAudioTracks();
         if (aTracks.length > 0) {
-          audioTrack = aTracks[0];
+          audioTapCleanup = () => {
+            try { tapNode.disconnect(dest); } catch (_) {}
+            dest.stream.getTracks().forEach((t) => t.stop());
+          };
+          return aTracks[0];
         }
-        audioTapCleanup = () => {
-          try { gainNodeRef.disconnect(dest); } catch (_) {}
-          dest.stream.getTracks().forEach((t) => t.stop());
-        };
+        try { tapNode.disconnect(dest); } catch (_) {}
+        dest.stream.getTracks().forEach((t) => t.stop());
       } catch (e) {
         console.warn('[CineGlow Record] Web Audio hook failed:', e);
       }
+      return null;
+    };
+
+    // When Web Audio owns <video> (default audioNormalizer: true), captureStream() yields a silent audio track; tap Web Audio output first
+    const hasWebAudioSource = Boolean(
+      typeof window.CineGlowAudioGetVideoSource === 'function'
+        ? window.CineGlowAudioGetVideoSource(video)
+        : video.cineGlowAudioAttached
+    );
+
+    let audioTrack = null;
+    if (hasWebAudioSource) {
+      audioTrack = connectWebAudioTap();
+    }
+
+    if (!audioTrack) {
+      try {
+        const captureFn = typeof video.captureStream === 'function'
+          ? video.captureStream.bind(video)
+          : (typeof video.mozCaptureStream === 'function' ? video.mozCaptureStream.bind(video) : null);
+
+        if (captureFn) {
+          const rawStream = captureFn();
+          rawStream.getVideoTracks().forEach((t) => t.stop());
+          const aTracks = rawStream.getAudioTracks();
+          if (hasWebAudioSource) {
+            aTracks.forEach((t) => t.stop());
+          } else if (aTracks.length > 0) {
+            audioTrack = aTracks[0];
+            aTracks.slice(1).forEach((t) => t.stop());
+          }
+        }
+      } catch (err) {
+        console.warn('[CineGlow Record] Audio captureStream failed:', err);
+      }
+    }
+
+    if (!audioTrack && !hasWebAudioSource) {
+      audioTrack = connectWebAudioTap();
     }
 
     const combinedStream = new MediaStream();
@@ -862,6 +921,26 @@
 
     const targetBitrate = activeRecordingFps === 60 ? 12000000 : 8000000;
 
+    const cleanupFailedRecording = () => {
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = 0;
+      }
+      if (canvasPipelineCleanup) {
+        canvasPipelineCleanup();
+        canvasPipelineCleanup = null;
+      }
+      cleanupAudioTap();
+      if (activeStream) {
+        activeStream.getTracks().forEach((t) => t.stop());
+        activeStream = null;
+      }
+      mediaRecorder = null;
+      recordedChunks = [];
+      const playerEl = window.CineGlowPlayer?.player || document.getElementById('movie_player');
+      showToast('Recording is unavailable for this video.', playerEl);
+    };
+
     try {
       mediaRecorder = new MediaRecorder(combinedStream, {
         mimeType,
@@ -875,17 +954,7 @@
           mediaRecorder = new MediaRecorder(combinedStream);
         } catch (err) {
           console.error('[CineGlow Record] MediaRecorder initialization failed:', err);
-          if (canvasPipelineCleanup) {
-            canvasPipelineCleanup();
-            canvasPipelineCleanup = null;
-          }
-          cleanupAudioTap();
-          if (activeStream) {
-            activeStream.getTracks().forEach((t) => t.stop());
-            activeStream = null;
-          }
-          const playerEl = window.CineGlowPlayer?.player || document.getElementById('movie_player');
-          showToast('Recording is unavailable for this video.', playerEl);
+          cleanupFailedRecording();
           return;
         }
       }
@@ -919,7 +988,17 @@
       });
     };
 
-    mediaRecorder.start(1000);
+    try {
+      mediaRecorder.start(1000);
+    } catch (startErr) {
+      console.error('[CineGlow Record] MediaRecorder.start failed:', startErr);
+      try {
+        mediaRecorder.ondataavailable = null;
+        mediaRecorder.onstop = null;
+      } catch (_) {}
+      cleanupFailedRecording();
+      return;
+    }
     recordingStartTime = Date.now();
     updateButtonVisuals();
     updateHUD(0);
@@ -1134,6 +1213,7 @@
 
     btn.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      e.stopPropagation();
       isLongPress = false;
       longPressTimer = setTimeout(() => {
         isLongPress = true;
@@ -1147,6 +1227,8 @@
         longPressTimer = null;
       }
     };
+
+    signal.addEventListener('abort', clearLongPress, { once: true });
 
     btn.addEventListener('pointerup', clearLongPress, { signal });
     btn.addEventListener('pointerleave', clearLongPress, { signal });

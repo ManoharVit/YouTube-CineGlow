@@ -1,6 +1,7 @@
 # Chrome Web Store listing: CineGlow Pro for YouTube
 
-Updated: November 10, 2026
+Updated: November 28, 2026  
+Store URL: https://chromewebstore.google.com/detail/kfpebocfocjcmkgbgohobgailefaiogj?utm_source=item-share-cb
 
 ## Listing copy
 
@@ -12,61 +13,54 @@ Soft ambient lighting, balanced audio with EQ and volume boost, cleaner cinema l
 
 **Detailed description**
 
-Turn your YouTube sessions into a comfortable, theater-like experience. 
+Turn your YouTube sessions into a comfortable, theater-like experience.
 
-CineGlow wraps your video player in a soft, responsive ambient glow that matches the colors on screen in real time. It softens the harsh contrast between your bright monitor and a dark room, cutting down on eye fatigue while making movies, music videos, and gaming streams feel much more immersive. Keep the glow faint and gentle for casual watching, or crank up the spread and saturation for a full living-room atmosphere.
+CineGlow wraps your video player in a soft, responsive ambient glow that matches the colors on screen in real time — using 4-sided **ScreenX Mode** (default ON) or classic customizable edge lighting. It softens the harsh contrast between your bright monitor and a dark room, cutting down on eye fatigue while making movies, music videos, and gaming streams feel more immersive.
 
-Beyond lighting, CineGlow brings together the everyday controls you usually have to hunt down in three different extensions: an audio leveler that saves your ears from sudden volume spikes, a graphic equalizer, a clean floating speed dial, one-click screenshot capture, and a distraction-free theater mode.
+Beyond lighting, CineGlow brings together the everyday controls you usually have to hunt down in separate extensions: a Volume Normalizer (default ON) that prevents sudden loudness jumps, a 5-band graphic equalizer, an A-B Section Looper, SponsorBlock & chapter skipping, a clean floating speed dial, one-click frame snapshots, and distraction-free theater & Lights Out modes.
 
 ---
 
 AMBIENT LIGHTING THAT FITS YOUR ROOM
 
-• Smooth Color Matching: The glow updates fluidly with on-screen action, gently blending colors behind the player.
-• Independent Edge Controls: Turn lighting on or off for the top, bottom, left, or right sides. (Great if you want light on the wall, but not reflecting off your desk.)
-• Customizable Look: Dial in exactly how much blur, spread, brightness, saturation, and contrast you want.
-• Audio-Reactive Mode: Watch the lighting subtly pulse and expand with the rhythm of the bass in music videos and concerts.
-• Picture-in-Picture Friendly: Keep the ambient mood on your main tab even when popping the video out into a floating window.
+• ScreenX Mode (Default ON): 4-sided full-frame glow extension synced to your video in real time.  
+• Classic Mode & Presets: Switch ScreenX off to unlock Subtle, Balanced, Vivid, and Custom presets plus blur, spread, smoothness, saturation, contrast, brightness, and fade-in controls.  
+• Independent Edge Controls: Turn glow on or off for top, bottom, left, or right sides.  
+• Audio-Reactive Mode: Pulse lighting intensity subtly with bass energy in music videos and concerts.  
+• PiP Glow: Keep the ambient mood running on the watch page while watching in Picture-in-Picture.
 
 SOUND CONTROLS THAT ACTUALLY WORK
 
-• Audio Normalizer: Say goodbye to quiet whispers followed by deafening explosions or loud ads. The normalizer evens out volume peaks so you can set your volume once and relax.
-• Volume Boost: Running on quiet laptop speakers? Safely boost audio up to 300% without nasty distortion.
-• Bass & Vocal Boosters: Add warmth and punch to music with dedicated bass boost, or bring vocals forward for crisp speech on podcasts, audiobooks, and tutorials.
-• 5-Band Graphic Equalizer: Fine-tune 60 Hz, 250 Hz, 1 kHz, 4 kHz, and 12 kHz with ±12 dB sliders, or jump straight to curated presets (Rock, Pop, EDM, Bass, Vocal, or Flat).
+• Volume Normalizer (Default ON): Smoothly evens out quiet dialogue and loud explosions or effects.  
+• Volume Boost: Safely amplify quiet speakers up to 300% with peak-limiting protection.  
+• Bass & Vocal Boosters: Add warmth with an 80 Hz low-shelf bass boost or lift speech clarity around 2.5 kHz.  
+• 5-Band Graphic Equalizer: Fine-tune 60 Hz, 250 Hz, 1 kHz, 4 kHz, and 12 kHz (±12 dB), or pick curated presets (Flat, Bass, Vocal, Rock, Pop, EDM).
 
 CLEANER VIDEO & CINEMA LAYOUTS
 
-• Centered Cinema Theater Mode: Gives your video the spotlight by centering the player and hiding the cluttered sidebar, recommendations, and header.
-• Lights Out: Dims the surrounding web page so your focus stays right on the content.
-• Auto-Crop Black Bars: Automatically detects cinematic letterboxing on movies and widescreen trailers, expanding the picture to use your whole display.
-• Ultrawide Zoom-to-Fit: Fills 21:9 ultrawide screens smoothly with one toggle.
-• Video Filter Sliders: Tweak brightness, contrast, or warm up the color temperature with a soothing sepia night filter to help you wind down before sleep.
-• Quality Memory: Automatically defaults each video to your preferred resolution (720p, 1080p, 1440p, or 4K) whenever available.
+• Framing & Focus: Auto-Crop Black Bars expands widescreen movies cleanly, Fill Ultrawide Screen zooms 21:9 videos, Clean Theater Mode auto-hides the header, and Lights Out dims surrounding UI (Shift+D).  
+• Picture Filters: Tweak video Brightness, Contrast, or add a soothing Warm Tint before sleep.  
+• Lock Video Quality & Speed: Opt-in quality locking (720p, 1080p, 1440p, 4K, or Max) plus Default Playback Speed (0.1×–2.0×) and Codec Blockers (AV1, VP9, 30fps cap).
 
-HANDY PLAYER TOOLS RIGHT WHERE YOU NEED THEM
+HANDY PLAYER TOOLS & STREAMING COMFORT
 
-• Pristine Frame Snap: Save high-resolution PNG screenshots from any video at its native source quality—no paused icons, scrub bars, or subtitles getting in the way.
-• Floating Player Toolbar: Quick, unobtrusive vertical buttons for Picture-in-Picture, speed control, snapshots, and direct video recording.
-• Precision Speed Control: Go from 0.1× slow motion all the way to 10× high-speed scrubbing, with quick one-tap buttons for 0.25×, 0.5×, 1×, 1.5×, 2×, and 5×.
-• Smart Auto-Pause: Automatically pauses when you switch tabs or minimize Chrome, and picks right back up when you return.
-
-REAL-TIME PLAYBACK TELEMETRY
-
-• Curious about performance? Open the draggable stats panel to see real-time frame rates, dropped frame counts, stream resolution, active codecs (AV1, VP9, H.264), and a live visual frame-timing graph.
+• Floating Player Toolbar: Quick access to Picture-in-Picture, PNG Frame Snapshots, local video recording (MKV/WebM/MP4 with audio track status), and a 0.1×–10× Speed Menu.  
+• A-B Section Looper: Repeat any segment with `[` Set A, `]` Set B, `\` Toggle, `Esc`/`Backspace` Clear, timeline range markers, and on-player HUD.  
+• Ad Blocker & SponsorBlock: Skips video ads and sponsored/promo segments automatically with one-click Undo and native chapter fallback.  
+• Real-Time Stats HUD: Draggable telemetry overlay showing FPS, dropped frames, resolution, bitrate, codec/color info, and frame timing.  
+• Optional Page Controls: Auto-Pause on tab/app switch, Return Dislikes, Hide Shorts, Hide AI Videos *(Testing Phase)*, Hide End Screens, and Restore Annotations.
 
 PRIVACY FIRST & BUILT TO STAY QUIET
 
-• Everything processes locally on your computer.
-• No account required, no remote trackers, and no third-party telemetry.
-• Your preferences sync smoothly across your signed-in Chrome browsers using standard Google sync storage.
-• Clean, lightweight code that rests when the video is paused to save battery and CPU cycles.
+• No account required, no analytics trackers, and no developer-run telemetry servers.  
+• Preferences sync across signed-in Chrome browsers via standard `chrome.storage.sync`.  
+• Sleeps cleanly when paused or backgrounded to minimize CPU and battery usage.
 
 HOW TO GET STARTED
 
-1. Install CineGlow and open any YouTube video.
-2. Click the CineGlow icon in your browser toolbar to open your controls.
-3. Switch YouTube to dark mode for the best lighting effect, pick your favorite glow and audio preset, and enjoy the show!
+1. Install CineGlow and open any YouTube video.  
+2. Click the CineGlow icon in your toolbar to open your controls.  
+3. Customize Glow, Video, Audio, and Tools settings directly for your setup.
 
 SOURCE CODE
 
@@ -86,34 +80,42 @@ English
 | Asset | Current file dimensions | File |
 |---|---|---|
 | Store icon | 128×128 | `icons/icon-128.png` |
-| Small icon | 48×48 | `icons/icon-48.png` |
+| Medium icon | 48×48 | `icons/icon-48.png` |
+| Action/UI icon | 32×32 | `icons/icon-32.png` |
 | Toolbar icon | 16×16 | `icons/icon-16.png` |
 | Ambient lighting screenshot | 1280×800 | `store_assets/screenshot_1_ambient_lighting.png` |
 | Playback settings screenshot | 1280×800 | `store_assets/screenshot_2_playback_settings.png` |
 | Stats screenshot | 1280×800 | `store_assets/screenshot_3_stats_overlay.png` |
 | Theatre screenshot | 1280×800 | `store_assets/screenshot_4_theatre_mode.png` |
-| Toolbar screenshot | 1280×800 | `store_assets/screenshot_5_frame_snap.png` |
+| 4K snap, SponsorBlock & ultrawide fill screenshot | 1280×800 | `store_assets/screenshot_5_frame_snap.png` |
+| ScreenX 4-sided glow screenshot | 1280×800 | `store_assets/screenshot_6_screenx_glow.png` |
+| Auto-crop screenshot | 1280×800 | `store_assets/screenshot_autocrop_blackbars.png` |
+| Demo video (`1080p30`, H.264/AAC) | 1920×1080 | `store_assets/YouTube_CineGlow_Pro_Demo.mp4` |
 | Small promo tile | 440×280 | `store_assets/promo_tile_440x280.png` |
 | Marquee promo | 1400×560 | `store_assets/marquee_promo_1400x560.png` |
 
+*(Chrome Web Store allows up to 5 screenshots per listing; pick 5 of the 7 `1280×800` screenshots above—recommended: `screenshot_1`, `screenshot_6`, `screenshot_5`, `screenshot_2`, and `screenshot_3`—with matching `.jpg` 24-bit exports alongside each `.png`.)*
+
 ## Permission explanations
 
-This table follows the permissions in the current `manifest.json`.
+This table matches the permissions in the current `manifest.json` (`v3.0.0`).
 
 | Permission or host | Type | Use |
 |---|---|---|
-| `storage` | Permission | Save preferences and the ad-skip counter through Chrome Sync; cache annotation XML locally. |
-| `declarativeNetRequest` | Permission | Apply bundled ad/tracker rules without logging request bodies. |
-| `scripting` | Permission | Register page-context scripts for the selected codec and frame-rate blocking options. |
-| `*://*.youtube.com/*` | Host permission | Run the player, glow, audio, and control scripts on YouTube pages. |
-| `https://returnyoutubedislikeapi.com/*` | Host permission | Retrieve community vote counts when dislike restoration is enabled. |
-| `https://storage.googleapis.com/*` | Host permission | Retrieve archived annotation XML when annotation restoration is enabled. |
+| `storage` | Permission | Save user preferences via Chrome Sync, cache archived annotation XML and local UI/kill-switch state in local storage, and read enterprise MDM policies from `storage.managed`. |
+| `declarativeNetRequest` | Permission | Apply bundled ad/tracker blocking rules without inspecting or logging request bodies. |
+| `scripting` | Permission | Register dynamic MAIN-world scripts when users opt into AV1, VP9, or 60fps stream blockers. |
+| `alarms` | Permission | Run MV3-compliant non-persistent service worker scheduling without persistent background timers. |
+| `https://*.youtube.com/*` | Host permission | Inject ambient glow rendering, Web Audio DSP, layout controls, and the floating player toolbar on YouTube pages (excluding `studio`, `accounts`, and `consent` subdomains). |
+| `https://sponsor.ajay.app/*` | Host permission | Fetch SponsorBlock segment timestamps for videos when SponsorBlock is enabled (overridable via enterprise policy). |
+| `https://returnyoutubedislikeapi.com/*` | Host permission | Optional opt-in feature: retrieve community like/dislike statistics when Return Dislikes is enabled. |
+| `https://storage.googleapis.com/*` | Host permission | Optional opt-in feature: retrieve archived annotation XML when Restore Annotations is enabled. |
 
-The current manifest does not request `tabCapture`. Recording uses the video element and an in-memory canvas stream, saving clips locally directly via standard browser download triggers.
+The manifest does not request `tabCapture`. Recording captures the video element stream locally in the browser and triggers standard local file downloads.
 
 ## Data use
 
-The extension handles synced preferences, an ad-skip counter, optional video-ID lookups, an annotation cache, and user-requested media downloads. The privacy policy describes these separately rather than treating all of them as local-only storage.
+The extension handles synced preferences, optional video-ID lookups (SponsorBlock, Return Dislikes, Restore Annotations), an annotation/kill-switch local cache, and user-initiated local screenshot/clip downloads.
 
 The project's data-use declarations are:
 
@@ -131,6 +133,7 @@ The project's data-use declarations are:
 
 **Publisher:** Giri Manohar Vemula  
 **Contact:** girimanohar.v@gmail.com  
+**Chrome Web Store:** https://chromewebstore.google.com/detail/kfpebocfocjcmkgbgohobgailefaiogj?utm_source=item-share-cb  
 **Source and support:** https://github.com/ManoharVit/YouTube-CineGlow  
 **LinkedIn:** https://www.linkedin.com/in/manoharv511
 
@@ -138,10 +141,11 @@ The project's data-use declarations are:
 
 | Version | Date | Changes | Listing status |
 |---|---|---|---|
-| 3.0.0 | 2026-11-26 | Major reliability, accessibility, and UX release: Audio Normalizer enabled by default, top-right info card teaser suppression under Hide End Screens, accessible popup tab/control semantics and CSS tokens, hardened MV3 message authorization and page-context teardown, and full 442-test verification suite | Ready to Submit |
+| 3.0.0 | 2026-11-28 | Major feature & hardening release: ScreenX Mode (default ON), Dark Cinema styling, live-tinted popup (`Glow \| Video \| Audio \| Tools`) with offline fonts, Volume Normalizer default ON, SponsorBlock + chapter skipping, A-B Looper HUD, Lights Out 95%, Hide End Screens info-card teasers, opt-in Lock Video Quality (default OFF), opt-in Hide AI Videos (`Testing Phase`), MV3 hardening, refreshed CWS screenshots & 1080p demo video, and 493 tests across 91 suites + eval & Chromium E2E gates | Published / Assets Refreshed |
+| 2.4.0 | 2026-11-12 | Added interactive A-B Section Looper, Lights Out focus dimmer (`Shift+D`), recording `AUDIO`/`NO AUDIO` badge, Theater hover-reveal masthead, Brave-grade AdBlock overhaul, CSP-safe black-bar scanner, and local Chrome test launcher | Archived |
 | 2.3.0 | 2026-11-11 | Chrome Web Store compliance patch: trademark name alignment to "CineGlow Pro for YouTube", dead downloader code and permissions purged, mute state preservation and replacement element tracking fixes, audio dynamic headroom scaling, and 550ms sync storage throttle | Archived |
-| 2.2.0 | 2026-10-20 | Redesigned the settings popup with a clean, quiet card layout; added a one-click tab reload button; improved black bar auto-crop for widescreen movies; refreshed store visuals to high-res; and added a narrated 1080p demo walkthrough | Archived |
+| 2.2.0 | 2026-10-20 | Redesigned the settings popup with a quiet card layout; added one-click tab reload button; improved black bar auto-crop; refreshed store screenshots; and added narrated 1080p demo walkthrough | Archived |
 | 2.1.2 | 2026-10-17 | Tuned popup sizing for small screens, improved black border detection accuracy, and upgraded the store screenshot gallery | Archived |
-| 2.1.0 | 2026-10-15 | Introduced the floating player toolbar, audio normalizer to curb volume spikes, eye-care video night filters, and smart auto-pause on tab switch | Archived |
-| 2.0.0 | 2026-10-09 | Added real-time playback telemetry HUD with a frame-timing graph, plus ambient lighting support in Picture-in-Picture | Archived |
+| 2.1.0 | 2026-10-15 | Introduced floating player toolbar, audio normalizer, eye-care video night filters, and smart auto-pause | Archived |
+| 2.0.0 | 2026-10-09 | Added real-time playback telemetry HUD with frame-timing graph, plus ambient lighting support in Picture-in-Picture | Archived |
 | 1.0.0 | 2026-10-05 | Initial release with reactive real-time ambient lighting and custom color controls | Archived |

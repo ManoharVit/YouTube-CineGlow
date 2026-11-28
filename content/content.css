@@ -287,14 +287,24 @@ html.aura-active[dark]:not([dark="false"]) :is(
 html.aura-active.aura-watch-page[dark]:not([dark="false"]) #below h1,
 html.aura-active.aura-watch-page[dark]:not([dark="false"]) #below #description,
 html.aura-active.aura-watch-page[dark]:not([dark="false"]) #secondary #video-title,
+html.aura-active.aura-watch-page[dark]:not([dark="false"]) #secondary #byline-container,
+html.aura-active.aura-watch-page[dark]:not([dark="false"]) #secondary #metadata-line,
 html.aura-active.aura-watch-page[dark]:not([dark="false"]) #secondary .yt-core-attributed-string {
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.82);
+}
+
+html.aura-active.aura-watch-page.aura-screenx-mode[dark]:not([dark="false"]) #secondary-inner {
+  background: rgba(15, 15, 15, 0.42) !important;
+  background-color: rgba(15, 15, 15, 0.42) !important;
+  border-radius: 12px !important;
+  padding: 8px !important;
+  box-sizing: border-box !important;
 }
 
 html.aura-active[dark]:not([dark="false"]) ytd-watch-metadata #description,
 html.aura-active[dark]:not([dark="false"]) ytd-watch-metadata #description:hover,
 html.aura-active[dark]:not([dark="false"]) #description.ytd-watch-metadata {
-  --yt-spec-badge-chip-background: transparent !important;
+  --yt-spec-badge-chip-background: rgba(255, 255, 255, 0.1) !important;
   --yt-spec-raised-background: transparent !important;
   background: transparent !important;
   background-color: transparent !important;
@@ -382,6 +392,7 @@ html.aura-active[dark="false"] :is(
   ytd-playlist-panel-renderer #container,
   ytd-live-chat-frame
 ) {
+  --yt-spec-badge-chip-background: rgba(0, 0, 0, 0.06);
   background: rgba(255, 255, 255, 0.01) !important;
   background-color: rgba(255, 255, 255, 0.01) !important;
   box-shadow: none !important;
@@ -430,16 +441,10 @@ html.aura-adblock :is(
   .ytp-ad-overlay-container,
   .ytp-ad-message-container,
   .ytp-ad-survey,
-  .ytp-ad-preview-container,
-  .ytp-ad-player-overlay,
-  .ytp-ad-player-overlay-layout,
   .ytp-ad-player-overlay-instream-info,
-  .ad-showing .ytp-ad-player-overlay,
-  .ad-showing .ytp-ad-player-overlay-layout,
   .ad-showing .ytp-ad-player-overlay-instream-info,
   .ad-showing .ytp-ad-text,
   .ad-showing .ytp-ad-preview-text,
-  .ad-showing .ytp-ad-preview-container,
   .ad-showing .ytp-ad-message-container,
   .ad-showing .ytp-ad-survey,
   .ad-showing .ytp-ad-image-overlay,
@@ -973,7 +978,7 @@ html.aura-ultrawide-zoom video.html5-main-video {
   align-items: center;
   gap: 5px;
   color: #fff;
-  font-family: 'Noto Emoji', 'YouTube Sans', 'Roboto', sans-serif;
+  font-family: 'YouTube Sans', 'Roboto', 'Noto Emoji', sans-serif;
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
@@ -1157,7 +1162,7 @@ html.aura-ultrawide-zoom video.html5-main-video {
   align-items: center;
   gap: 6px;
   color: #fff;
-  font-family: 'Noto Emoji', 'YouTube Sans', 'Roboto', sans-serif;
+  font-family: 'YouTube Sans', 'Roboto', 'Noto Emoji', sans-serif;
   font-size: 13px;
   font-weight: 700;
 }
@@ -1169,7 +1174,7 @@ html.aura-ultrawide-zoom video.html5-main-video {
 }
 
 .cineglow-rec-current-badge {
-  font-family: 'Noto Emoji', 'YouTube Sans', 'Roboto', sans-serif;
+  font-family: 'YouTube Sans', 'Roboto', 'Noto Emoji', sans-serif;
   font-size: 11px;
   font-weight: 800;
   color: #ef4444;
@@ -1340,7 +1345,7 @@ html.aura-ultrawide-zoom video.html5-main-video {
   align-items: center;
   gap: 6px;
   color: #fff;
-  font-family: 'Noto Emoji', 'YouTube Sans', 'Roboto', sans-serif;
+  font-family: 'YouTube Sans', 'Roboto', 'Noto Emoji', sans-serif;
   font-size: 13px;
   font-weight: 700;
 }
@@ -1358,7 +1363,7 @@ html.aura-ultrawide-zoom video.html5-main-video {
 }
 
 .cineglow-speed-current-val {
-  font-family: 'Noto Emoji', 'YouTube Sans', 'Roboto', sans-serif;
+  font-family: 'YouTube Sans', 'Roboto', 'Noto Emoji', sans-serif;
   font-size: 14px;
   font-weight: 800;
   color: #3ea6ff;
@@ -1558,7 +1563,7 @@ html.aura-ultrawide-zoom video.html5-main-video {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   color: #ffffff;
-  font-family: 'Noto Emoji', 'YouTube Sans', 'Roboto', sans-serif;
+  font-family: 'YouTube Sans', 'Roboto', 'Noto Emoji', sans-serif;
   font-size: 14px;
   font-weight: 700;
   padding: 7px 18px;
@@ -1714,6 +1719,7 @@ html[cineglow-hide-endcards="true"] .ytp-cards-button-icon {
 }
 
 html[cineglow-ai-watch-hidden="true"] #movie_player video,
+html[cineglow-ai-watch-hidden="true"] #shorts-player video,
 html[cineglow-ai-watch-hidden="true"] .html5-video-player video {
   opacity: 0 !important;
   pointer-events: none !important;

@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>YouTube CineGlow Pro: technical guide</title>
+  <title>CineGlow Pro for YouTube: technical guide</title>
   <style>
     @page {
       size: A4;
       margin: 14mm 14mm 16mm 14mm;
       @top-right {
-        content: "YouTube CineGlow Pro | Technical guide";
+        content: "CineGlow Pro for YouTube | Technical guide";
         font-size: 7.5pt;
         font-weight: 600;
         color: #475569;
@@ -399,7 +399,7 @@
 
       <div class="cover-title-row">
         <img src="icons/icon-128.png" alt="CineGlow Logo" class="cover-logo">
-        <h1 class="cover-title">YouTube CineGlow Pro</h1>
+        <h1 class="cover-title">CineGlow Pro for YouTube</h1>
       </div>
 
       <p class="cover-subtitle">
@@ -424,7 +424,7 @@
           </div>
           <div class="cover-grid-item">
             <span class="cover-grid-label">Target Runtime</span>
-            <span class="cover-grid-val">Chrome extension; declared minimum v105</span>
+            <span class="cover-grid-val">Chrome extension; declared minimum v111</span>
           </div>
           <div class="cover-grid-item">
             <span class="cover-grid-label">License</span>
@@ -432,15 +432,15 @@
           </div>
           <div class="cover-grid-item">
             <span class="cover-grid-label">Documentation updated</span>
-            <span class="cover-grid-val">October 20, 2026</span>
+            <span class="cover-grid-val">November 28, 2026</span>
           </div>
         </div>
       </div>
     </div>
 
     <div class="cover-footer">
-      <span>YouTube CineGlow Pro · Technical guide</span>
-      <span>Document ID: CGP-DOC-2026-V220</span>
+      <span>CineGlow Pro for YouTube · Technical guide</span>
+      <span>Document ID: CGP-DOC-2026-V300</span>
     </div>
   </div>
 
@@ -453,11 +453,11 @@
                                               |
 Background service worker                     v
   |                                  window.CineGlowPlayer
-  +-- Downloads                       (PlayerManager / EventTarget)
-  +-- Request rules                            |
-  +-- Codec-script registration       +--------+---------+
-  +-- Optional API/archive lookups     |        |         |
-                                   Glow     Audio    Player tools
+  +-- Request rules                    (PlayerManager / EventTarget)
+  +-- Codec-script registration                  |
+  +-- Enterprise policy reads         +----------+-----------+
+  +-- API/archive lookups             |          |           |
+                                   Glow       Audio     Player tools
 
 MAIN-world scripts: player/codec hooks in the page&#39;s JavaScript context
 Other content scripts: settings, rendering, and controls in an isolated context
@@ -471,7 +471,7 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <p><code>content/main-world.js</code> runs in the page context at <code>document_start</code>. The background worker also registers the selected AV1, VP9, and 60 fps blocking scripts in that context. The codec scripts override media-capability checks so YouTube can choose a different stream. Codec availability and YouTube&#39;s selection logic still determine the result.</p>
 <h1>3. Features and implementation</h1>
 <h2>3.1 Ambient lighting</h2>
-<p><code>content/content.js</code> draws video frames onto a 128×72 canvas. Rather than replacing the image abruptly, it blends new frames with the previous canvas image. In simplified form:</p>
+<p><code>content/content.js</code> draws video frames onto a 640×360 canvas in <strong>ScreenX Mode</strong> (default ON — 4-sided edge extension with a fixed cinema profile) or a 128×72 canvas in <strong>Classic Mode</strong> (blending successive frames using <code>smoothness</code>). A small <code>willReadFrequently</code> offscreen canvas samples edge colours for live popup tinting. In simplified form for Classic Mode:</p>
 <pre><code class="language-text">blended = alpha * new_frame + (1 - alpha) * previous_frame
 </code></pre>
 <p>The smoothness setting controls the blend. CSS scales and blurs the canvas behind the player, with a radial mask that fades the outer edge. Users can adjust opacity, spread, blur, saturation, contrast, brightness, and fade-in time, or switch individual edges on and off.</p>
@@ -505,10 +505,9 @@ Other content scripts: settings, rendering, and controls in an isolated context
 </ul>
 <p>The draggable stats panel uses playback callbacks and available player information to show frame rates, dropped frames, glow timing, video dimensions, codecs, and a frame-timing graph. Its colour-space, depth, and SDR/HDR badges are derived from available metadata and codec strings. These labels describe the stream; the panel does not measure the monitor&#39;s output.</p>
 <h2>3.5 Optional playback changes</h2>
-<p>Smart AdBlock combines player-element checks and skip actions with the bundled <code>declarativeNetRequest</code> rules. The rules match selected ad and tracker requests. Which ads get skipped also depends on the player elements that YouTube exposes.</p>
-<p>Dislike restoration and archived annotations make optional network requests, described in section 5. Other switches hide Shorts, end screens, and cards; avoid selected codecs or 60 fps streams; or pause playback when the tab or Chrome window loses focus. These features depend on YouTube&#39;s current page structure and player behaviour.</p>
+<p>Smart AdBlock combines player-element checks and skip actions with bundled <code>declarativeNetRequest</code> rules (<code>rules/adblock.json</code>). <strong>SponsorBlock</strong> (<code>content/sponsor-skip.js</code>, default ON) skips or 16× fast-forwards sponsored, self-promo, and interaction segments via <code>sponsor.ajay.app</code> with native chapter fallback and Undo support. <strong>A-B Looper</strong> (<code>content/ab-loop.js</code>) repeats segments via a Shadow DOM HUD, while <strong>Hide AI Videos</strong> (<code>content/hide-ai.js</code>, opt-in Testing Phase) filters feed cards and pauses watch videos carrying YouTube&#39;s official synthetic-content disclosures. Dislike restoration and archived annotations make optional network requests, described in section 5. Other switches hide Shorts, end screens, and info-card teasers; avoid selected codecs or 60 fps streams; or pause playback when the tab or Chrome window loses focus. These features depend on YouTube&#39;s current page structure and player behaviour.</p>
 <h1 class="section-break">4. Settings reference</h1>
-<p>Default values come from <code>shared/defaults.js</code>. Preferences use <code>chrome.storage.sync</code>; Chrome can sync them across signed-in devices when sync is enabled. The ranges below describe the current popup controls, rather than a validation guarantee for values written directly to storage.</p>
+<p>Default values come from <code>shared/defaults.js</code>. Preferences use <code>chrome.storage.sync</code>; Chrome can sync them across signed-in devices when sync is enabled (and enterprise policies declared in <code>managed-schema.json</code> override them via <code>chrome.storage.managed</code>). The ranges below describe the current popup controls, rather than a validation guarantee for values written directly to storage.</p>
 <table class="settings-table">
 <thead>
 <tr>
@@ -525,22 +524,46 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <td>Turn ambient lighting on or off.</td>
 </tr>
 <tr>
+<td><code>screenXMode</code></td>
+<td>boolean</td>
+<td><code>true</code></td>
+<td>Use 4-sided ScreenX edge extrusion (<code>false</code> unlocks Classic presets &amp; custom glow sliders).</td>
+</tr>
+<tr>
 <td><code>adblockEnabled</code></td>
 <td>boolean</td>
 <td><code>true</code></td>
-<td>Enable ad-skip checks and the bundled request-blocking rules.</td>
+<td>Enable ad-skip checks and bundled request-blocking rules.</td>
 </tr>
 <tr>
-<td><code>adblockCount</code></td>
-<td>number</td>
-<td><code>0</code></td>
-<td>Stored ad-skip counter, initially zero.</td>
+<td><code>sponsorBlockEnabled</code></td>
+<td>boolean</td>
+<td><code>true</code></td>
+<td>Enable SponsorBlock &amp; native chapter segment skipping.</td>
+</tr>
+<tr>
+<td><code>sponsorBlockMode</code></td>
+<td>string</td>
+<td><code>&quot;skip&quot;</code></td>
+<td><code>&quot;skip&quot;</code> (auto-seek) or <code>&quot;fastforward&quot;</code> (16× muted speed).</td>
+</tr>
+<tr>
+<td><code>sponsorBlockCategories</code></td>
+<td>string[]</td>
+<td><code>[&quot;sponsor&quot;, &quot;selfpromo&quot;, &quot;interaction&quot;]</code></td>
+<td>Active SponsorBlock segment categories.</td>
+</tr>
+<tr>
+<td><code>sponsorBlockNotice</code></td>
+<td>boolean</td>
+<td><code>true</code></td>
+<td>Show skip/undo notice pill on the player.</td>
 </tr>
 <tr>
 <td><code>qualityEnabled</code></td>
 <td>boolean</td>
-<td><code>true</code></td>
-<td>Request the preferred video resolution on load.</td>
+<td><code>false</code></td>
+<td>Opt-in Lock Video Quality resolution on load.</td>
 </tr>
 <tr>
 <td><code>statsEnabled</code></td>
@@ -582,7 +605,7 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <td><code>hideInTheater</code></td>
 <td>boolean</td>
 <td><code>true</code></td>
-<td>Use the cleaner, centred theatre layout.</td>
+<td>Use Clean Theater Mode centred layout.</td>
 </tr>
 <tr>
 <td><code>hideScrollbar</code></td>
@@ -594,7 +617,7 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <td><code>enableInPiP</code></td>
 <td>boolean</td>
 <td><code>false</code></td>
-<td>Keep page glow running while the video is in PiP.</td>
+<td>PiP Glow: keep page glow running while the video is in PiP.</td>
 </tr>
 <tr>
 <td><code>glowTop</code></td>
@@ -623,8 +646,8 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <tr>
 <td><code>opacity</code></td>
 <td>number</td>
-<td><code>75</code></td>
-<td>Glow opacity, 0% to 100%.</td>
+<td><code>90</code></td>
+<td>Classic glow intensity, 0% to 100%.</td>
 </tr>
 <tr>
 <td><code>fadeInDuration</code></td>
@@ -636,43 +659,43 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <td><code>blur</code></td>
 <td>number</td>
 <td><code>40</code></td>
-<td>Glow blur radius, 0 to 150 px.</td>
+<td>Classic glow blur radius, 0 to 150 px.</td>
 </tr>
 <tr>
 <td><code>spread</code></td>
 <td>number</td>
-<td><code>150</code></td>
-<td>Glow spread, 100% to 500%.</td>
+<td><code>200</code></td>
+<td>Classic glow spread, 100% to 500%.</td>
 </tr>
 <tr>
 <td><code>saturation</code></td>
 <td>number</td>
-<td><code>110</code></td>
-<td>Glow saturation, 0% to 150%.</td>
+<td><code>130</code></td>
+<td>Classic glow saturation, 0% to 150%.</td>
 </tr>
 <tr>
 <td><code>contrast</code></td>
 <td>number</td>
-<td><code>100</code></td>
-<td>Glow contrast, 0% to 200%.</td>
+<td><code>110</code></td>
+<td>Classic glow contrast, 0% to 200%.</td>
 </tr>
 <tr>
 <td><code>brightness</code></td>
 <td>number</td>
-<td><code>100</code></td>
-<td>Glow brightness, 20% to 200%.</td>
+<td><code>105</code></td>
+<td>Classic glow brightness, 20% to 200%.</td>
 </tr>
 <tr>
 <td><code>smoothness</code></td>
 <td>number</td>
-<td><code>60</code></td>
-<td>Blend between successive frames, 0% to 100%.</td>
+<td><code>50</code></td>
+<td>Classic temporal blend between successive frames, 0% to 100%.</td>
 </tr>
 <tr>
 <td><code>removeBlackBars</code></td>
 <td>boolean</td>
 <td><code>true</code></td>
-<td>Detect and crop dark borders around the video.</td>
+<td>Detect and clip-crop dark borders around the video.</td>
 </tr>
 <tr>
 <td><code>fps</code></td>
@@ -683,8 +706,8 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <tr>
 <td><code>audioNormalizer</code></td>
 <td>boolean</td>
-<td><code>false</code></td>
-<td>Use the compressed audio path.</td>
+<td><code>true</code></td>
+<td>Volume Normalizer compressed audio path.</td>
 </tr>
 <tr>
 <td><code>audioBoost</code></td>
@@ -744,19 +767,37 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <td><code>audioReactive</code></td>
 <td>boolean</td>
 <td><code>true</code></td>
-<td>Change glow size and brightness with bass energy.</td>
+<td>Change Classic glow size and brightness with bass energy.</td>
 </tr>
 <tr>
 <td><code>lightsOut</code></td>
 <td>boolean</td>
 <td><code>false</code></td>
-<td>Dim the page around the video.</td>
+<td>Dim surrounding UI (Shift+D).</td>
+</tr>
+<tr>
+<td><code>lightsOutOpacity</code></td>
+<td>number</td>
+<td><code>95</code></td>
+<td>Lights Out dimming opacity, 50% to 100%.</td>
+</tr>
+<tr>
+<td><code>abLoopEnabled</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>Interactive A-B Section Looper.</td>
+</tr>
+<tr>
+<td><code>abLoopAutoClear</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>Automatically clear A-B loop points on video navigation.</td>
 </tr>
 <tr>
 <td><code>ultrawideZoom</code></td>
 <td>boolean</td>
 <td><code>false</code></td>
-<td>Enable the separate 21:9 zoom option.</td>
+<td>Enable the separate 21:9 zoom-to-fill option.</td>
 </tr>
 <tr>
 <td><code>videoBrightness</code></td>
@@ -774,7 +815,7 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <td><code>videoSepia</code></td>
 <td>number</td>
 <td><code>0</code></td>
-<td>Video sepia warmth, 0% to 100%.</td>
+<td>Video warm tint (sepia), 0% to 100%.</td>
 </tr>
 <tr>
 <td><code>autoPauseMode</code></td>
@@ -807,6 +848,12 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <td>Hide Shorts shelves and feed entries.</td>
 </tr>
 <tr>
+<td><code>hideAiVideos</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>Hide feed cards &amp; pause watch videos carrying official YouTube AI disclosures.</td>
+</tr>
+<tr>
 <td><code>restoreAnnotations</code></td>
 <td>boolean</td>
 <td><code>false</code></td>
@@ -816,13 +863,13 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <td><code>hideEndCards</code></td>
 <td>boolean</td>
 <td><code>true</code></td>
-<td>Hide end screens and information cards.</td>
+<td>Hide end screens, info-card teasers, and cue buttons.</td>
 </tr>
 </tbody></table>
 <h1>5. Storage, requests, and resource use</h1>
-<h2>5.1 Storage and optional requests</h2>
-<p>Settings and the skipped-ad counter use <code>chrome.storage.sync</code>. Archived annotation XML uses <code>chrome.storage.local</code>, under keys that include the video ID. The quality controller also writes the selected quality to YouTube&#39;s <code>yt-player-quality</code> local-storage entry. Screenshots and recordings are downloaded to the user&#39;s computer.</p>
-<p>The optional <strong>Return YouTube Dislike</strong> feature sends the public video ID to <code>returnyoutubedislikeapi.com</code> to retrieve community vote statistics. <strong>Restore Classic Annotations</strong> requests an archive file from <code>storage.googleapis.com</code> using the video ID in its path, then reuses a local cache when available. Both features are off by default.</p>
+<h2>5.1 Storage and external requests</h2>
+<p>Settings use <code>chrome.storage.sync</code>, and enterprise administrators can override selected policies via <code>chrome.storage.managed</code> (<code>managed-schema.json</code>). Archived annotation XML and local UI/kill-switch state (<code>auraKillSwitchActive</code>) use <code>chrome.storage.local</code>. When <strong>Lock Video Quality</strong> is enabled, the quality controller also writes the selected quality to YouTube&#39;s <code>yt-player-quality</code> local-storage entry. Screenshots and recordings are downloaded locally to the user&#39;s computer.</p>
+<p>When enabled, <strong>SponsorBlock</strong> queries <code>sponsor.ajay.app</code> (on by default), <strong>Return Dislikes</strong> queries <code>returnyoutubedislikeapi.com</code> (off by default), and <strong>Restore Annotations</strong> queries <code>storage.googleapis.com</code> (off by default) using the public video ID. Page overlays also load the <code>Noto Emoji</code> stylesheet from <code>fonts.googleapis.com</code> (while popup fonts are bundled locally in <code>icons/fonts/</code>).</p>
 <p>The requests do not add user-account credentials or a user profile. Receiving services can still see ordinary connection information, including the source IP address and requested video ID. The repository does not include a developer-run analytics or telemetry service. <a href="PRIVACY.md">PRIVACY.md</a> explains these behaviours for users.</p>
 <h2>5.2 Resource use</h2>
 <p>The small glow canvas keeps frame-sampling work limited. Its update loop responds to playback and visibility state, and the player manager releases listeners as videos change. Browser-native Web Audio nodes handle compression and filtering.</p>
@@ -846,7 +893,7 @@ Other content scripts: settings, rendering, and controls in an isolated context
   node --check &quot;$file&quot; || exit
 done
 </code></pre>
-<p>Run the existing tests with <code>npm test</code>. The tests use Node&#39;s built-in test runner and local mocks; the project also has Puppeteer as a development tool in its dependency list.</p>
+<p>Run the full QA suite with <code>npm run lint</code>, <code>npm test</code> (<code>493</code> tests across <code>91</code> suites), <code>npm run eval:hide-ai</code>, <code>npm run check:size</code>, and <code>npm run test:e2e</code> (Chromium MV3 E2E smoke test using Puppeteer against the local YouTube SPA fixture).</p>
 <h2>6.2 Test files</h2>
 <table>
 <thead>
@@ -874,7 +921,7 @@ done
 </tbody></table>
 <p>Run the tests against the current checkout. They cover mocked behaviour; changes to YouTube&#39;s player and layout also need testing in the browser.</p>
 <h2>6.3 Browser and device limits</h2>
-<p>Chrome is the target browser, and the manifest sets a minimum version of 105. Media formats and individual APIs depend on the browser build.</p>
+<p>Chrome is the target browser, and the manifest sets a minimum version of 111. Media formats and individual APIs depend on the browser build.</p>
 <p>The project also lists Edge, Brave, Opera, Vivaldi, Windows, macOS, Linux, and ChromeOS as targets. The existing unit tests do not include a browser-and-device test matrix. Recording formats, codec selection, colour metadata, high-refresh displays, and the 21:9 layout are the main areas to check on each setup.</p>
 <hr>
 <p>Giri Manohar Vemula · <a href="https://github.com/ManoharVit">GitHub</a> · <a href="https://www.linkedin.com/in/manoharv511">LinkedIn</a><br>Repository: <a href="https://github.com/ManoharVit/YouTube-CineGlow">YouTube-CineGlow</a></p>

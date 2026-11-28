@@ -392,5 +392,19 @@ describe('Aura Black Bar Detection & Auto-Crop (FP-5.1, FP-5.2, FP-5.3)', () => 
       assert.strictEqual(globalThis.window.CineGlowCrop, null, 'Crop must release promptly within 2 frames');
       assert.strictEqual(video.style.clipPath, '');
     });
+
+    test('Batch 3: disables ScreenX crop scan when master enabled is false and preserves ScreenX/Light CSS rules', async () => {
+      env.chrome.storage.sync._data = { enabled: false, screenXMode: true, removeBlackBars: false };
+      fillLetterboxFrame(framePixelBuffer, 64, 64, 8, 8);
+      loadBlackBarScript();
+      await new Promise((r) => setTimeout(r, 15));
+      for (let i = 0; i < 8; i++) tick();
+      assert.strictEqual(globalThis.window.CineGlowCrop, null);
+      assert.strictEqual(globalThis.window.CineGlowGlowCrop, null);
+
+      const css = fs.readFileSync(path.join(__dirname, '../content/content.css'), 'utf8');
+      assert.ok(css.includes('.aura-screenx-mode[dark]:not([dark="false"]) #secondary-inner'), 'ScreenX #secondary scrim must exist for contrast');
+      assert.ok(css.includes('--yt-spec-badge-chip-background: rgba(0, 0, 0, 0.06)'), 'Light theme must keep badge chip contrast variable');
+    });
   });
 });

@@ -233,7 +233,7 @@
   function checkShortsRedirect() {
     if (isKilled || window.CineGlowKilled || !hideShortsEnabled) return;
     const path = window.location.pathname;
-    if (path.startsWith('/shorts')) {
+    if (path === '/shorts' || path.startsWith('/shorts/')) {
       const match = path.match(/^\/shorts\/([a-zA-Z0-9_-]+)/);
       const target = match?.[1] ? `/watch?v=${encodeURIComponent(match[1])}` : '/';
       navigateWithinYouTube(target);
@@ -242,6 +242,7 @@
 
   const onShortsClick = (e) => {
     if (!hideShortsEnabled || isKilled) return;
+    if ((e.button !== undefined && e.button !== 0) || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     const anchor = e.target.closest?.('a');
     if (!anchor) return;
 

@@ -15,6 +15,8 @@
   let observedRoot = null;
   let mutationQueued = false;
   let isUpdating = false;
+  let pendingRefresh = false;
+  let hasExplicitToggle = false;
   let isKilled = false;
 
   function formatCount(num) {
@@ -150,8 +152,9 @@
       return null;
     }
 
-    const segmentedWrapper = document.querySelector('.ytSegmentedLikeDislikeButtonViewModelSegmentedButtonsWrapper') ||
-                             document.querySelector('segmented-like-dislike-button-view-model');
+    const watchRoot = document.querySelector('ytd-watch-flexy:not([hidden]), ytd-watch-grid:not([hidden])') || document;
+    const segmentedWrapper = watchRoot.querySelector('.ytSegmentedLikeDislikeButtonViewModelSegmentedButtonsWrapper') ||
+                             watchRoot.querySelector('segmented-like-dislike-button-view-model');
 
     if (segmentedWrapper) {
       const dislikeBtn = segmentedWrapper.querySelector('dislike-button-view-model button') ||
@@ -165,9 +168,9 @@
       }
     }
 
-    const dislikeVm = document.querySelector('dislike-button-view-model button');
+    const dislikeVm = watchRoot.querySelector('dislike-button-view-model button');
     if (dislikeVm) {
-      const likeVm = document.querySelector('like-button-view-model button');
+      const likeVm = watchRoot.querySelector('like-button-view-model button');
       return {
         dislikeBtn: dislikeVm,
         likeBtn: likeVm,
@@ -176,9 +179,9 @@
       };
     }
 
-    const legacyDislike = document.querySelector('#segmented-dislike-button button, ytd-segmented-like-dislike-button-renderer #dislike-button button');
+    const legacyDislike = watchRoot.querySelector('#segmented-dislike-button button, ytd-segmented-like-dislike-button-renderer #dislike-button button');
     if (legacyDislike) {
-      const legacyLike = document.querySelector('#segmented-like-button button, ytd-segmented-like-dislike-button-renderer #like-button button');
+      const legacyLike = watchRoot.querySelector('#segmented-like-button button, ytd-segmented-like-dislike-button-renderer #like-button button');
       return {
         dislikeBtn: legacyDislike,
         likeBtn: legacyLike,
@@ -378,12 +381,19 @@
   }
 
   async function updateForCurrentVideo() {
-    if (isKilled || window.CineGlowKilled || !isEnabled || isUpdating) return;
+    if (isKilled || window.CineGlowKilled || !isEnabled) return;
+    if (isUpdating) {
+      pendingRefresh = true;
+      return;
+    }
     isUpdating = true;
 
     try {
       const videoId = getVideoId();
-      if (!videoId) return;
+      if (!videoId) {
+        currentVideoId = null;
+        return;
+      }
 
       currentVideoId = videoId;
       const voteData = await fetchVotes(videoId);
@@ -394,6 +404,10 @@
       startObserver();
     } finally {
       isUpdating = false;
+      if (pendingRefresh && !isKilled && !window.CineGlowKilled && isEnabled) {
+        pendingRefresh = false;
+        updateForCurrentVideo();
+      }
     }
   }
 
@@ -498,6 +512,8 @@
     if (isEnabled && !isKilled) {
       const vid = getVideoId();
       if (vid && vid !== currentVideoId) {
+        observedRoot = null;
+        startObserver();
         updateForCurrentVideo();
       }
     }
@@ -514,6 +530,7 @@
       return;
     }
     if (area === 'sync' && 'returnDislikes' in changes) {
+      hasExplicitToggle = true;
       isEnabled = Boolean(changes.returnDislikes.newValue);
       if (isEnabled) {
         initialize();
@@ -565,7 +582,7 @@
 
   if (typeof chrome !== 'undefined' && chrome.storage) {
     chrome.storage.sync?.get({ returnDislikes: false }, (stored) => {
-      if (chrome.runtime?.lastError || isKilled) return;
+      if (chrome.runtime?.lastError || isKilled || hasExplicitToggle) return;
       isEnabled = Boolean(stored?.returnDislikes);
       if (isEnabled) {
         initialize();

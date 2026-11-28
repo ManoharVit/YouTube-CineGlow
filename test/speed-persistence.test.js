@@ -514,4 +514,38 @@ describe('Speed Button & Playback Speed Persistence Across Navigation', () => {
     assert.strictEqual(speedApi.preferredSpeed, 2.5, 'preferredSpeed must remain 2.5 after mid-roll ad conclusion');
     assert.strictEqual(video.playbackRate, 2.5, 'playbackRate must be re-applied to 2.5x');
   });
+
+  test('Batch 2: Hold-to-2x release restores 1.5x preferred speed and Quality menu does not block enforcement', async () => {
+    loadSpeedButton();
+    await new Promise(r => setTimeout(r, 15));
+
+    const speedApi = globalThis.window.CineGlowSpeed;
+    speedApi.setPlaybackSpeed(1.5);
+    await new Promise(r => setTimeout(r, 90));
+    video.currentTime = 40;
+    speedApi.lastNavigatedTime = Date.now() - 25000;
+
+    // Hold-to-2x gesture: pointerdown -> 2.0x -> pointerup -> YouTube briefly resets to 1.0x
+    globalThis.window.dispatchEvent(new Event('pointerdown'));
+    video.playbackRate = 2.0;
+    video.dispatchEvent(new Event('ratechange'));
+    assert.strictEqual(speedApi.preferredSpeed, 1.5, 'Hold-to-2x must not overwrite 1.5x');
+
+    globalThis.window.dispatchEvent(new Event('pointerup'));
+    video.playbackRate = 1.0;
+    video.dispatchEvent(new Event('ratechange'));
+    assert.strictEqual(speedApi.preferredSpeed, 1.5, 'Hold-to-2x release dropping to 1.0x must restore 1.5x instead of saving 1.0x');
+    assert.strictEqual(video.playbackRate, 1.5, 'video playbackRate must restore back to 1.5x after Hold-to-2x release');
+
+    // Open Quality panel (NOT .ytp-panel-speed) and ensure enforcement still works when speed drifts
+    const settingsMenu = new MockElement('div', { className: 'ytp-settings-menu' });
+    const qualityMenu = new MockElement('div', { className: 'ytp-quality-menu' });
+    settingsMenu.appendChild(qualityMenu);
+    settingsMenu.getClientRects = () => [{ width: 200, height: 200 }];
+    player.appendChild(settingsMenu);
+
+    video.playbackRate = 1.0;
+    speedApi.enforcePlaybackSpeed(video);
+    assert.strictEqual(video.playbackRate, 1.5, 'Visible Quality menu must not pretend native speed menu is open');
+  });
 });

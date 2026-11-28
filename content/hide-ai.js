@@ -359,7 +359,16 @@
   }
 
   function getActivePlayer() {
-    return document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+    const path = window.location?.pathname || '';
+    if (path.startsWith('/shorts/')) {
+      const shortsPlayer = document.querySelector('#shorts-player');
+      if (shortsPlayer) return shortsPlayer;
+    }
+    const moviePlayer = document.getElementById('movie_player');
+    if (moviePlayer && !moviePlayer.closest?.('[hidden]')) {
+      return moviePlayer;
+    }
+    return document.querySelector('#shorts-player, .html5-video-player') || moviePlayer;
   }
 
   function getActiveVideo(player) {

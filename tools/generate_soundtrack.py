@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """YouTube CineGlow Pro — Soundtrack Synthesizer.
 
-Generates a broadcast-quality, synchronized 48-second stereo electronic tech
+Generates a broadcast-quality, synchronized 96-second stereo electronic tech
 soundtrack matching the 6 scenes of the CineGlow Pro demo video.
 
-Tempo: 120 BPM (1 bar = 2.0s, 4 bars = 8.0s per scene)
+Tempo: 120 BPM (1 bar = 2.0s, 8 bars = 16.0s per scene)
 Sample Rate: 48,000 Hz, 16-bit PCM Stereo
 """
 
@@ -14,7 +14,7 @@ import wave
 import numpy as np
 
 SAMPLE_RATE = 48000
-DURATION_SEC = 48.0
+DURATION_SEC = 96.0
 BPM = 120.0
 BEAT_SEC = 60.0 / BPM
 RNG_SEED = 42
@@ -30,23 +30,23 @@ PAD_MIX = 0.28
 
 BASS_START_SEC = 2.0
 BASS_STEP_SEC = 0.5
-BASS_BOOST_START_SEC = 16.0
-BASS_BOOST_END_SEC = 24.0
+BASS_BOOST_START_SEC = 32.0
+BASS_BOOST_END_SEC = 48.0
 BASS_BOOST_GAIN = 1.4
 BASS_MIX = 0.35
 
 ARP_STEP_SEC = 0.125
 ARP_START_SEC = 4.0
-ARP_END_SEC = 46.0
+ARP_END_SEC = 94.0
 ARP_MIX = 0.22
 ARP_PATTERN = (0, 2, 4, 1, 3, 2, 4, 3)
 
 PERC_START_SEC = 8.0
-KICK_END_SEC = 42.0
-HAT_END_SEC = 41.5
+KICK_END_SEC = 90.0
+HAT_END_SEC = 89.5
 HAT_STEP_SEC = 0.25
 
-TRANSITION_TIMES_SEC = (7.5, 15.5, 23.5, 31.5, 39.5)
+TRANSITION_TIMES_SEC = (15.5, 31.5, 47.5, 63.5, 79.5)
 TRANSITION_DURATION_SEC = 0.8
 
 FADE_IN_SEC = 1.5

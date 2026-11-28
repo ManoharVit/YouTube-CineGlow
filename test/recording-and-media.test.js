@@ -318,4 +318,145 @@ describe('Media Recording & Codec Selection Pipeline', () => {
     assert.strictEqual(recorder.getHUDElement(), null);
     assert.strictEqual(recorder.getHUDHost(), null);
   });
+
+  test('prefers Web Audio tap when video is owned by audio-processor so recording is never silent', () => {
+    const recorder = loadRecorder();
+    const tapTrack = { kind: 'audio', stopCalled: false, stop() { this.stopCalled = true; } };
+    const silentCaptureTrack = { kind: 'audio', stopCalled: false, stop() { this.stopCalled = true; } };
+    const mockDest = { stream: { getAudioTracks: () => [tapTrack], getTracks: () => [tapTrack] } };
+    let registeredTap = false;
+    let unregisteredTap = false;
+
+    globalThis.window.CineGlowAudioCtx = {
+      state: 'running',
+      resume: async () => {},
+      createMediaStreamDestination: () => mockDest
+    };
+    globalThis.window.CineGlowAudioGetVideoSource = () => ({ connected: true });
+    globalThis.window.CineGlowAudioRegisterTap = (dest) => {
+      registeredTap = dest === mockDest;
+      return () => { unregisteredTap = true; };
+    };
+
+    const mockVideo = new MockVideoElement();
+    mockVideo.videoWidth = 1280;
+    mockVideo.videoHeight = 720;
+    mockVideo.captureStream = () => ({
+      getVideoTracks: () => [{ stop: () => {} }],
+      getAudioTracks: () => [silentCaptureTrack],
+      getTracks: () => [silentCaptureTrack]
+    });
+
+    recorder.startRecording(mockVideo);
+    assert.strictEqual(registeredTap, true, 'Must tap post-limiter Web Audio output when audio-processor owns video');
+    assert.strictEqual(silentCaptureTrack.stopCalled, false, 'Should not even need captureStream silent audio track when Web Audio tap succeeds');
+    recorder.stopRecording();
+    assert.strictEqual(unregisteredTap, true, 'Must unregister Web Audio tap on stop');
+  });
+
+  test('cleans up streams and canvas pipeline when mediaRecorder.start() throws', () => {
+    const recorder = loadRecorder();
+    const player = new MockElement('div', { id: 'movie_player' });
+    env.elements.set('#movie_player', player);
+
+    const originalMR = globalThis.MediaRecorder;
+    const stoppedTracks = [];
+    class StartFailMediaRecorder extends EventTarget {
+      constructor(stream) {
+        super();
+        this.stream = stream;
+        this.state = 'inactive';
+        this.mimeType = 'video/webm';
+      }
+      start() {
+        throw new Error('InvalidStateError: Track ended');
+      }
+      stop() {}
+      static isTypeSupported() { return true; }
+    }
+    globalThis.MediaRecorder = StartFailMediaRecorder;
+    globalThis.window.MediaRecorder = StartFailMediaRecorder;
+
+    const mockVideo = new MockVideoElement();
+    mockVideo.videoWidth = 1280;
+    mockVideo.videoHeight = 720;
+    mockVideo.captureStream = () => ({
+      getVideoTracks: () => [],
+      getAudioTracks: () => [{ kind: 'audio', stop() { stoppedTracks.push('audio'); } }],
+      getTracks: () => []
+    });
+
+    try {
+      recorder.startRecording(mockVideo);
+      assert.ok(stoppedTracks.includes('audio'), 'Captured tracks must be stopped when mediaRecorder.start() throws');
+      const toast = player.querySelector('.cineglow-rec-toast');
+      assert.ok(toast && toast.textContent.includes('unavailable'), 'Must surface error toast instead of leaking');
+    } finally {
+      globalThis.MediaRecorder = originalMR;
+      globalThis.window.MediaRecorder = originalMR;
+    }
+  });
+
+  test('Batch 3: screenshot-button crops active black-bar insets cleanly and restores full resolution when cleared', async () => {
+    const video = new MockVideoElement();
+    video.readyState = 4;
+    video.videoWidth = 1920;
+    video.videoHeight = 1080;
+    video.currentTime = 12;
+
+    const player = new MockElement('div', { id: 'movie_player' });
+    env.elements.set('#movie_player', player);
+    globalThis.window.CineGlowPlayer = {
+      isWatchPage: true,
+      player,
+      video,
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    };
+
+    const drawCalls = [];
+    const origCreateElement = env.document.createElement.bind(env.document);
+    env.document.createElement = (tag) => {
+      const el = origCreateElement(tag);
+      if (tag === 'canvas') {
+        el.getContext = () => ({
+          drawImage: (...args) => {
+            drawCalls.push({ w: el.width, h: el.height, args });
+          }
+        });
+        el.toBlob = (cb) => cb(new Blob(['png'], { type: 'image/png' }));
+      }
+      return el;
+    };
+    const origCreateUrl = URL.createObjectURL;
+    const origRevokeUrl = URL.revokeObjectURL;
+    URL.createObjectURL = () => 'blob:mock-shot';
+    URL.revokeObjectURL = () => {};
+
+    try {
+      new Function(fs.readFileSync(path.join(__dirname, '../content/screenshot-button.js'), 'utf8'))();
+      await new Promise((r) => setTimeout(r, 15));
+
+      const btn = player.querySelector('.cineglow-screenshot-button');
+      assert.ok(btn, 'Screenshot button must inject on watch page');
+
+      globalThis.window.CineGlowCrop = { top: 0.125, bottom: 0.125, left: 0, right: 0 };
+      btn.click();
+      assert.strictEqual(drawCalls.length, 1);
+      assert.strictEqual(drawCalls[0].w, 1920);
+      assert.strictEqual(drawCalls[0].h, 810);
+      assert.deepStrictEqual(drawCalls[0].args.slice(1), [0, 135, 1920, 810, 0, 0, 1920, 810]);
+
+      globalThis.window.CineGlowCrop = null;
+      btn.click();
+      assert.strictEqual(drawCalls.length, 2);
+      assert.strictEqual(drawCalls[1].w, 1920);
+      assert.strictEqual(drawCalls[1].h, 1080);
+    } finally {
+      globalThis.window.CineGlowScreenshotTeardown?.();
+      delete globalThis.window.CineGlowCrop;
+      URL.createObjectURL = origCreateUrl;
+      URL.revokeObjectURL = origRevokeUrl;
+    }
+  });
 });
