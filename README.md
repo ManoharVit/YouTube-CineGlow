@@ -154,6 +154,15 @@ The manifest declares Chrome 111 as the minimum version. Individual media and re
 - Launch Chrome with the extension unpacked in an isolated profile: `npm run test:local`
 - Build the release archive (`YouTube-CineGlow-v3.0.0.zip`): `npm run package`
 
+### Dev & store asset tooling (`tools/`)
+
+Offline Python and Node utilities in `tools/` generate extension icons and Chrome Web Store demo assets without bundling Python or FFmpeg into the extension runtime:
+
+- `tools/generate_icons.py` — Zero-dependency Python stdlib PNG icon generator (`icons/icon-{16,48,128}.png`).
+- `tools/generate_soundtrack.py` — Python + NumPy procedural synthesizer for the 96s `48 kHz` 16-bit stereo PCM soundtrack (`tools/soundtrack.wav`) with peak limiting.
+- `tools/generate_narration.py` — Python Gemini TTS CLI (`gemini-3.8-flash-tts`) orchestrator with SHA-256 disk caching, HTTP 429 retry/backoff handling, and FFmpeg multi-track audio ducking/mixing (`tools/soundtrack_with_narration.wav`).
+- `tools/render_demo_video.js` & `tools/generate_marquee.js` — Puppeteer + FFmpeg renderers for the `1920×1080` demo video (`store_assets/YouTube_CineGlow_Pro_Demo.mp4`) and `1400×560` marquee promo banner.
+
 ## Settings and privacy
 
 Preferences are saved through `chrome.storage.sync`, so Chrome can sync them across your signed-in devices when sync is enabled (and enterprise policies in `managed-schema.json` can override them via `chrome.storage.managed`). Archived annotations and local UI/kill-switch state are stored in `chrome.storage.local`. Screenshots and recordings are saved on your computer.
@@ -205,7 +214,14 @@ rules/adblock.json         Bundled ad and tracker request rules
 enterprise/                Enterprise MDM policy profiles and rollout runbooks
 scripts/                   Lint, bundle-size, Hide-AI eval, and Chromium E2E smoke scripts
 test/                      Node-based unit, eval, and enterprise coexistence test suite
-tools/                     Local test launcher and asset generation utilities
+tools/
+  generate_icons.py        Python stdlib PNG icon generator (16/48/128 px)
+  generate_soundtrack.py   Python + NumPy 96s stereo PCM soundtrack synthesizer
+  generate_narration.py    Python + Gemini TTS + FFmpeg narration/ducking mixer
+  render_demo_video.js     Puppeteer + FFmpeg 1080p demo renderer (demo_showcase.html)
+  generate_marquee.js      Puppeteer marquee promo renderer (marquee.html)
+  stress-resource-network.js  Resource soak and network backoff stress harness
+  test-local.sh            Isolated Chrome unpacked-extension launcher
 store_assets/              Store screenshots and promotional images
 ```
 

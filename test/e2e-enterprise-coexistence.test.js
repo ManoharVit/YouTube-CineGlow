@@ -1944,7 +1944,7 @@ describe('Tier 2: Boundary & Corner Cases (70 Tests)', () => {
       const zipPath = path.join(REPO_ROOT, 'YouTube-CineGlow-v3.0.0.zip');
       const buffer = fs.readFileSync(zipPath);
       const hash = crypto.createHash('sha256').update(buffer).digest('hex');
-      assert.strictEqual(hash, '5318e34971c984cf179efb409b41b4334d285657644fb202e449edea127753dc');
+      assert.strictEqual(hash, '6990f13f071aa778316b97872f83b62e40d8c497e050278f34301b7c34c45d79');
     });
 
     test('T2-F11-05: Production Code Console Log Sanitization', () => {

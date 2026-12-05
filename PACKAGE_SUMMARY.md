@@ -3,10 +3,10 @@
 **Release Version:** `3.0.0`  
 **Manifest Version:** `3` (Manifest V3 compliant)  
 **Package Archive:** [`YouTube-CineGlow-v3.0.0.zip`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/YouTube-CineGlow-v3.0.0.zip)  
-**Package Size:** `389.6 KB` (398,937 bytes)  
+**Package Size:** `390.1 KB` (399,497 bytes)  
 **File Count:** 53 entries (46 files, 7 directories)  
-**SHA-256 Checksum:** `5318e34971c984cf179efb409b41b4334d285657644fb202e449edea127753dc`  
-**Last Updated:** November 29, 2026  
+**SHA-256 Checksum:** `6990f13f071aa778316b97872f83b62e40d8c497e050278f34301b7c34c45d79`  
+**Last Updated:** December 6, 2026  
 
 ---
 
