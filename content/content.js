@@ -66,8 +66,6 @@
   let lastLayoutKey = '';
   let videoObserver = null;
   let isKilled = false;
-  let isAdBlockPolicyDisabled = false;
-  let hasLoadedPolicy = !(typeof chrome !== 'undefined' && chrome.storage?.managed);
   let taintFailures = 0;
   let isTaintedVideo = false;
   let taintedSrc = '';
@@ -195,15 +193,9 @@
     lastLayoutKey = '';
 
     const isWatch = window.CineGlowPlayer ? window.CineGlowPlayer.isWatchPage : location.pathname === '/watch';
-    const allowAdblock = hasLoadedPolicy &&
-      Boolean(settings.adblockEnabled) &&
-      !isAdBlockPolicyDisabled &&
-      !window.CineGlowAdBlock?.isAdBlockPolicyDisabled?.();
-
     document.documentElement.classList.toggle('aura-watch-page', Boolean(isWatch));
     document.documentElement.classList.toggle('aura-hide-scrollbar', Boolean(settings.hideScrollbar));
     document.documentElement.classList.toggle('aura-hide-theater', Boolean(settings.hideInTheater));
-    document.documentElement.classList.toggle('aura-adblock', allowAdblock);
     document.documentElement.classList.toggle('aura-lights-out', Boolean(isWatch && settings.lightsOut));
     document.documentElement.classList.toggle('aura-ultrawide-zoom', Boolean(settings.ultrawideZoom));
     document.documentElement.classList.toggle('aura-screenx-mode', Boolean(settings.screenXMode));
@@ -655,7 +647,7 @@
       if (typeof chrome !== 'undefined' && chrome.storage) {
         const [local, managed, stored] = await Promise.all([
           chrome.storage.local?.get(['auraKillSwitchActive']).catch(() => ({})),
-          chrome.storage.managed?.get(['KillSwitch', 'DisableAdBlock']).catch(() => ({})),
+          chrome.storage.managed?.get(['KillSwitch']).catch(() => ({})),
           chrome.storage.sync?.get(SAFE_DEFAULTS).catch(() => ({}))
         ]);
         if (isKilled || window.CineGlowKilled) return;
@@ -663,14 +655,9 @@
           teardownKillSwitch();
           return;
         }
-        isAdBlockPolicyDisabled = managed?.DisableAdBlock === true;
-        hasLoadedPolicy = true;
         settings = { ...SAFE_DEFAULTS, ...stored };
-      } else {
-        hasLoadedPolicy = true;
       }
     } catch (err) {
-      hasLoadedPolicy = true;
       console.warn('[Aura] Could not load settings, using defaults:', err);
     }
     if (isKilled || window.CineGlowKilled) return;
@@ -684,11 +671,6 @@
     if (area === 'managed') {
       if (changes.KillSwitch?.newValue === true) {
         teardownKillSwitch();
-        return;
-      }
-      if ('DisableAdBlock' in changes) {
-        isAdBlockPolicyDisabled = changes.DisableAdBlock.newValue === true;
-        applyVisualSettings();
         return;
       }
       return;

@@ -251,7 +251,8 @@
         this.searchInterval = null;
       }
 
-      if (player && typeof player.querySelectorAll === 'function') {
+      if (player && document.documentElement?.classList.contains('aura-adblock') &&
+          typeof player.querySelectorAll === 'function') {
         try {
           const watermarks = player.querySelectorAll(
             '.iv-branding, .branding-img-container, .branding-context-container, .ytp-featured-watermark, [class*="branding-img"], [class*="branding-context"]'

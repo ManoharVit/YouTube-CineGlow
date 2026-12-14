@@ -381,6 +381,45 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
   });
 
   describe('6. Fast-Forward Playback Mode', () => {
+    for (const event of ['error', 'emptied']) {
+      test(`${event} clears fast-forward and allows retry on the same video`, async () => {
+        chrome.runtime.sendMessage = (_, reply) => reply({ success: true, segments: [] });
+        loadSponsorSkip();
+        await new Promise(setImmediate);
+        const api = window.CineGlowSponsorBlock;
+        api.settings.sponsorBlockMode = 'fastforward';
+        api.setSegments([{ id: 'ff', start: 52, end: 65, category: 'sponsor' }]);
+        const state = () => [video.muted, video.playbackRate, video.hasAttribute('data-cineglow-sponsor-ff')];
+        video.playbackRate = 1.25;
+        video.currentTime = 59;
+        video.dispatchEvent(new Event('timeupdate'));
+        video.pause();
+        assert.deepEqual(state(), [true, 16, true]);
+        assert.ok(player.querySelector('.cineglow-sponsor-notice'));
+
+        if (event === 'error') video.error = { code: 2 };
+        else video.readyState = 0;
+        video.dispatchEvent(new Event(event));
+        assert.deepEqual(state(), [false, 1.25, false]);
+        assert.equal(video.paused, true);
+        assert.equal(player.querySelector('.cineglow-sponsor-notice'), null);
+        video.paused = false;
+        video.currentTime = 54;
+        video.dispatchEvent(new Event('seeked'));
+        video.dispatchEvent(new Event('timeupdate'));
+        assert.deepEqual(state(), [false, 1.25, false]);
+
+        video.error = null;
+        video.readyState = 4;
+        video.dispatchEvent(new Event('playing'));
+        assert.deepEqual(state(), [true, 16, true]);
+        video.playbackRate = 1.5;
+        video.muted = false;
+        video.dispatchEvent(new Event(event));
+        assert.deepEqual(state(), [false, 1.5, false]);
+      });
+    }
+
     test('accelerates to 16x and mutes during sponsor segment, restoring speed & audio when exited', async () => {
       loadSponsorSkip();
       await new Promise(r => setTimeout(r, 15));
@@ -543,6 +582,121 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
   });
 
   describe('9. SPA Navigation & Edge Cases', () => {
+    test('YouTube h3 chapter titles produce a marker only', async () => {
+      const panel = new MockElement('div', { id: 'panels' });
+      env.elements.set('#panels', panel);
+      for (const [title, time] of [['Sponsor iFixit', '0:54'], ['Review', '1:14']]) {
+        const item = new MockElement('ytd-macro-markers-list-item-renderer');
+        const heading = new MockElement('h3', { class: 'macro-markers' });
+        const stamp = new MockElement('div', { id: 'time' });
+        heading.textContent = title;
+        stamp.textContent = time;
+        item.appendChild(heading);
+        item.appendChild(stamp);
+        panel.appendChild(item);
+      }
+      chrome.runtime.sendMessage = (_, reply) => reply({ success: true, segments: [] });
+      video.currentTime = 56;
+      loadSponsorSkip();
+      await new Promise(setImmediate);
+      const api = window.CineGlowSponsorBlock;
+      assert.equal(player.querySelector('.cineglow-sponsor-marker')?.title, 'Possible sponsor (0:54 - 1:14)');
+      for (const mode of ['skip', 'fastforward']) {
+        api.settings.sponsorBlockMode = mode;
+        api.checkSegmentState();
+        assert.deepEqual([video.currentTime, video.muted, video.playbackRate], [56, false, 1]);
+      }
+    });
+
+    test('chapter guesses never seek, mute or speed up playback', async () => {
+      player.getChapters = () => [
+        { title: 'How sponsorships work', time: 30 },
+        { title: 'Conclusion', time: 225 }
+      ];
+      chrome.runtime.sendMessage = (_, reply) => reply({ success: true, segments: [] });
+      video.currentTime = 32;
+      loadSponsorSkip();
+      await new Promise(setImmediate);
+      const api = window.CineGlowSponsorBlock;
+      assert.equal(api.getSegments()[0].source, 'chapter');
+      for (const mode of ['skip', 'fastforward']) {
+        api.settings.sponsorBlockMode = mode;
+        api.checkSegmentState();
+        assert.deepEqual([video.currentTime, video.muted, video.playbackRate], [32, false, 1]);
+      }
+    });
+
+    test('markers and confirmed skips use the main video when a preview comes first', async () => {
+      const preview = new MockVideoElement();
+      preview.classList.remove('html5-main-video');
+      preview.currentTime = 32;
+      player.removeChild(video);
+      player.appendChild(preview);
+      player.appendChild(video);
+      // Chrome returns the first matching node in document order for a selector list.
+      player.querySelector = selector => player.querySelectorAll(selector)[0] || null;
+      chrome.runtime.sendMessage = (_, reply) => reply({ success: true, segments: [] });
+      loadSponsorSkip();
+      await new Promise(setImmediate);
+      const api = window.CineGlowSponsorBlock;
+      api.setSegments([{ id: 'guess', source: 'chapter', start: 30, end: 80, category: 'sponsor' }]);
+      api.renderMarkers();
+      assert.match(player.querySelector('.cineglow-sponsor-marker')?.title || '', /^Possible sponsor/);
+      api.setSegments([{ id: 'confirmed', source: 'sponsorblock', start: 30, end: 80, category: 'sponsor', actionType: 'skip' }]);
+      video.currentTime = 32;
+      video.dispatchEvent(new Event('timeupdate'));
+      assert.equal(video.currentTime, 80);
+      assert.equal(preview.currentTime, 32);
+    });
+
+    test('a reused video exits sponsor fast-forward before navigation finishes', async () => {
+      chrome.runtime.sendMessage = (_, reply) => reply({ success: true, segments: [] });
+      loadSponsorSkip();
+      await new Promise(setImmediate);
+      const api = window.CineGlowSponsorBlock;
+      api.settings.sponsorBlockMode = 'fastforward';
+      api.setSegments([{ id: 'videoA', start: 30, end: 80, category: 'sponsor', actionType: 'skip' }]);
+      video.playbackRate = 1.25;
+      video.currentTime = 32;
+      video.dispatchEvent(new Event('timeupdate'));
+      assert.deepEqual([video.muted, video.playbackRate], [true, 16]);
+
+      window.location.search = '?v=videoB';
+      video.currentTime = 0;
+      video.dispatchEvent(new Event('timeupdate'));
+      assert.deepEqual([video.muted, video.playbackRate], [false, 1.25]);
+      assert.equal(video.hasAttribute('data-cineglow-sponsor-ff'), false);
+      video.currentTime = 32;
+      video.dispatchEvent(new Event('seeked'));
+      assert.deepEqual([video.currentTime, video.muted, video.playbackRate], [32, false, 1.25]);
+    });
+
+    test('re-enabling on B cannot use A timestamps or late replies', async () => {
+      const calls = [];
+      chrome.runtime.sendMessage = (msg, reply) => calls.push({ id: msg.videoId, reply });
+      const toggle = value => chrome.storage.onChanged._listeners.forEach(
+        fn => fn({ sponsorBlockEnabled: { newValue: value } }, 'sync'));
+      const spans = { success: true, segments: [{ segment: [30, 80], category: 'sponsor' }] };
+      loadSponsorSkip();
+      await new Promise(setImmediate);
+      calls[0].reply(spans);
+      await new Promise(setImmediate);
+      toggle(false);
+      window.location.search = '?v=videoB';
+      document.dispatchEvent(new Event('yt-navigate-finish'));
+      video.currentTime = 32;
+      toggle(true);
+      assert.equal(video.currentTime, 32);
+      assert.equal(calls[1].id, 'videoB');
+      toggle(false);
+      toggle(true);
+      calls[2].reply({ success: true, segments: [] });
+      calls[1].reply(spans);
+      await new Promise(setImmediate);
+      assert.equal(video.currentTime, 32);
+      assert.deepEqual(window.CineGlowSponsorBlock.getSegments(), []);
+    });
+
     test('navigating to a new video resets segments, clears markers, and queries new videoId', async () => {
       let requestedVideoIds = [];
       env.chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -595,6 +749,14 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
 
       newVideo.dispatchEvent(new Event('timeupdate'));
       assert.strictEqual(newVideo.currentTime, 70.0, 'New video element must trigger sponsor skip');
+
+      api.settings.sponsorBlockMode = 'fastforward';
+      newVideo.currentTime = 42;
+      newVideo.dispatchEvent(new Event('timeupdate'));
+      video.dispatchEvent(new Event('error'));
+      video.dispatchEvent(new Event('emptied'));
+      assert.deepEqual([newVideo.muted, newVideo.playbackRate], [true, 16]);
+      assert.ok(newVideo.hasAttribute('data-cineglow-sponsor-ff'));
     });
 
     test('segment ending at or beyond video duration clamps seek to video.duration without crash', async () => {

@@ -315,6 +315,23 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.ok(sourceA.connections.length > 0, 'Source A must be reconnected to the DSP graph');
   });
 
+  test('watch → miniplayer → watch keeps one audible source', () => {
+    globalThis.AURA_DEFAULTS = { audioReactive: true };
+    const pm = window.CineGlowPlayer;
+    pm.video = new MockVideoElement();
+    pm.video.paused = false;
+    pm.isWatchPage = true;
+    loadAudioProcessor();
+    const source = window.CineGlowAudioGetActiveSource();
+    for (const watch of [false, false, true]) {
+      pm.isWatchPage = watch;
+      pm.isMiniplayer = !watch;
+      pm.dispatchEvent(new CustomEvent('state-change'));
+      assert.equal(window.CineGlowAudioGetActiveSource(), source);
+      assert.equal(source.connections.filter(n => n === window.CineGlowAudioCtx.destination).length, 1);
+    }
+  });
+
   test('disconnects active audio source when video element is unmounted (player video becomes null)', () => {
     globalThis.AURA_DEFAULTS = { bassBoost: 1 };
     const video = new MockVideoElement();

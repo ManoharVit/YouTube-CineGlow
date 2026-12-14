@@ -28,6 +28,7 @@
   const segmentCache = new Map();
   const unskippedSegments = new Set();
   let abortController = null;
+  let segmentRequest = 0;
   let activeNoticeEl = null;
   let noticeDismissTimer = null;
   let nextSegmentTimer = 0;
@@ -158,6 +159,11 @@
     return activePlayer || document.querySelector('#shorts-player, .html5-video-player') || moviePlayer;
   }
 
+  function findPlayerVideo(player) {
+    return player?.querySelector?.('video.html5-main-video') || player?.querySelector?.('video') ||
+      document.querySelector('video.html5-main-video') || document.querySelector('video');
+  }
+
   function isAdActive() {
     try {
       const playerEl = getActivePlayerElement();
@@ -201,6 +207,8 @@
   function syncTrackedVideoId(initialTime = 0) {
     const vid = getVideoId() || null;
     if (vid !== trackedVideoId) {
+      clearNextSegmentTimer();
+      if (isFastForwarding) cleanupPlaybackModifications(activeVideo);
       trackedVideoId = vid;
       resetVideoTracking(initialTime);
       skipRetryState.clear();
@@ -300,12 +308,16 @@
     return false;
   }
 
+  function hasUsableMedia(video) {
+    return video && !video.error && video.readyState !== 0;
+  }
+
   function scheduleNextSegmentCheck() {
     clearNextSegmentTimer();
-    if (isKilled || !settings.sponsorBlockEnabled || !segments.length) return;
+    if (isKilled || !settings.sponsorBlockEnabled || !segments.length || getVideoId() !== currentVideoId) return;
 
     const video = activeVideo || document.querySelector('video.html5-main-video') || document.querySelector('video');
-    if (!video || video.paused || video.ended || !isFinite(video.duration)) return;
+    if (!hasUsableMedia(video) || video.paused || video.ended || !isFinite(video.duration)) return;
 
     const activeCategories = settings.sponsorBlockCategories?.length > 0
       ? settings.sponsorBlockCategories
@@ -316,6 +328,7 @@
     let nextBoundarySec = Infinity;
 
     for (const seg of segments) {
+      if (seg.source === 'chapter') continue;
       if (!activeCategories.includes(seg.category) || unskippedSegments.has(seg.id)) continue;
       if (nowTime < seg.start) {
         nextBoundarySec = Math.min(nextBoundarySec, seg.start - nowTime);
@@ -438,13 +451,16 @@
       }
       if (changed) {
         if (!settings.sponsorBlockEnabled) {
+          segmentRequest++;
+          abortController?.abort();
+          segments = [];
+          programmaticSeek = null;
           clearNextSegmentTimer();
           cleanupPlaybackModifications();
           removeMarkers();
           dismissNotice();
-        } else if (categoriesChanged) {
-          currentVideoId = null;
-          updateForCurrentVideo();
+        } else if (categoriesChanged || 'sponsorBlockEnabled' in changes) {
+          updateForCurrentVideo(true);
         } else {
           renderMarkers();
           checkSegmentState();
@@ -469,7 +485,7 @@
     if (typeof document === 'undefined') return [];
     const detected = [];
     const root = getActivePlayerElement() || document.body || document;
-    const video = activeVideo || root.querySelector?.('video.html5-main-video, video') || document.querySelector('video.html5-main-video') || document.querySelector('video');
+    const video = activeVideo || findPlayerVideo(root);
 
     function calcFallbackEnd(start, nextStart) {
       if (typeof nextStart === 'number' && !isNaN(nextStart) && nextStart > start) {
@@ -559,7 +575,7 @@
       }
       for (let i = 0; i < macroMarkers.length; i++) {
         const item = macroMarkers[i];
-        const titleEl = item.querySelector('#title, .macro-markers-title');
+        const titleEl = item.querySelector('#title, .macro-markers-title, h3.macro-markers');
         const timeEl = item.querySelector('#time, .macro-markers-time');
         const title = titleEl ? titleEl.textContent.trim() : '';
         if (isSponsorTitle(title) && timeEl) {
@@ -726,7 +742,7 @@
     }
 
     const player = getActivePlayerElement();
-    const video = activeVideo || player?.querySelector?.('video.html5-main-video, video') || document.querySelector('video.html5-main-video') || document.querySelector('video');
+    const video = activeVideo || findPlayerVideo(player);
     if (!video || !player) return;
 
     const progressBar = player.querySelector('.ytp-progress-bar, .ytp-progress-bar-container') ||
@@ -756,7 +772,8 @@
         marker.dataset.category = seg.category;
         marker.dataset.start = String(seg.start);
         marker.dataset.end = String(seg.end);
-        marker.title = `${formatCategory(seg.category)} (${formatTime(seg.start)} - ${formatTime(seg.end)})`;
+        const label = seg.source === 'chapter' ? 'Possible sponsor' : formatCategory(seg.category);
+        marker.title = `${label} (${formatTime(seg.start)} - ${formatTime(seg.end)})`;
         marker.style.left = `${startPct}%`;
         marker.style.width = `${Math.min(100 - startPct, widthPct)}%`;
         marker.style.backgroundColor = getCategoryColor(seg.category);
@@ -848,9 +865,10 @@
 
     ensureUserScrubListeners();
     syncTrackedVideoId(0);
+    if (trackedVideoId !== currentVideoId) return;
 
     const player = getActivePlayerElement();
-    const domVideo = player?.querySelector?.('video.html5-main-video, video') || document.querySelector('video.html5-main-video') || document.querySelector('video');
+    const domVideo = findPlayerVideo(player);
     const isRealDomDetached = Boolean(
       domVideo && activeVideo && domVideo !== activeVideo &&
       typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' &&
@@ -860,7 +878,7 @@
       attachVideo(domVideo);
     }
     const video = activeVideo || domVideo;
-    if (!video) return;
+    if (!hasUsableMedia(video)) return;
 
     if (isLiveStream(video)) return;
 
@@ -886,6 +904,7 @@
     let matchedSegment = null;
     const nowMs = Date.now();
     for (const seg of segments) {
+      if (seg.source === 'chapter') continue;
       if (!activeCategories.includes(seg.category)) continue;
       if (unskippedSegments.has(seg.id)) continue;
       if (hasActiveLoop && abState.pointA < seg.end && abState.pointB > seg.start) continue;
@@ -989,7 +1008,7 @@
   }
 
   function undoSkip(segment) {
-    if (!segment) return;
+    if (!segment || !settings.sponsorBlockEnabled || getVideoId() !== currentVideoId) return;
     unskippedSegments.add(segment.id);
     if (lastNoticedSkip.id === segment.id) {
       lastNoticedSkip = { id: null, at: 0 };
@@ -1015,10 +1034,11 @@
   function onVideoSeeked() {
     if (isKilled || !settings.sponsorBlockEnabled || !segments?.length) return;
     const video = activeVideo || document.querySelector('video.html5-main-video') || document.querySelector('video');
-    if (!video) return;
+    if (!hasUsableMedia(video)) return;
 
     ensureUserScrubListeners();
     syncTrackedVideoId(0);
+    if (trackedVideoId !== currentVideoId) return;
 
     const cur = video.currentTime;
     const abSeek = window.CineGlowAbLoopSeekTarget;
@@ -1050,6 +1070,7 @@
 
     let addedToUnskipped = false;
     for (const seg of segments) {
+      if (seg.source === 'chapter') continue;
       const segSpan = seg.end - seg.start;
       const inSegment = cur >= seg.start && (segSpan > 0.1 ? cur < (seg.end - 0.05) : cur <= seg.end);
       if (!inSegment) continue;
@@ -1112,6 +1133,13 @@
     }
   }
 
+  function onMediaReset() {
+    clearNextSegmentTimer();
+    programmaticSeek = null;
+    cleanupPlaybackModifications(activeVideo);
+    if (activeNoticeEl) dismissNotice();
+  }
+
   function attachVideo(video) {
     if (activeVideo === video) return;
     ensureUserScrubListeners();
@@ -1131,6 +1159,8 @@
       activeVideo.removeEventListener('playing', onPlayOrCanPlay);
       activeVideo.removeEventListener('pause', clearNextSegmentTimer);
       activeVideo.removeEventListener('ended', clearNextSegmentTimer);
+      activeVideo.removeEventListener('error', onMediaReset);
+      activeVideo.removeEventListener('emptied', onMediaReset);
     }
     activeVideo = video;
     resetVideoTracking(video?.currentTime || 0);
@@ -1145,21 +1175,21 @@
       activeVideo.addEventListener('playing', onPlayOrCanPlay, { passive: true });
       activeVideo.addEventListener('pause', clearNextSegmentTimer, { passive: true });
       activeVideo.addEventListener('ended', clearNextSegmentTimer, { passive: true });
+      activeVideo.addEventListener('error', onMediaReset, { passive: true });
+      activeVideo.addEventListener('emptied', onMediaReset, { passive: true });
       if (!activeVideo.paused && !activeVideo.ended) {
         scheduleNextSegmentCheck();
       }
     }
   }
 
-  async function updateForCurrentVideo() {
+  async function updateForCurrentVideo(refresh = false) {
     if (isKilled || window.CineGlowKilled) return;
     if (!checkContextOrTeardown()) return;
     const vId = getVideoId();
 
     const player = getActivePlayerElement();
-    const video = player?.querySelector?.('video.html5-main-video, video') ||
-                  document.querySelector('video.html5-main-video') ||
-                  document.querySelector('video');
+    const video = findPlayerVideo(player);
 
     activePlayer = player;
     if (video) {
@@ -1173,10 +1203,13 @@
       return;
     }
 
-    if (vId !== currentVideoId) {
+    const changedVideo = vId !== currentVideoId;
+    if (changedVideo || refresh === true) {
+      const request = ++segmentRequest;
+      abortController?.abort();
       currentVideoId = vId;
       segments = [];
-      unskippedSegments.clear();
+      if (changedVideo) unskippedSegments.clear();
       skipRetryState.clear();
       clearNextSegmentTimer();
       cleanupPlaybackModifications();
@@ -1185,7 +1218,8 @@
 
       if (vId) {
         const segs = await fetchSegments(vId);
-        if (!isKilled && settings.sponsorBlockEnabled && currentVideoId === vId) {
+        if (!isKilled && settings.sponsorBlockEnabled && request === segmentRequest &&
+            currentVideoId === vId && getVideoId() === vId) {
           segments = segs;
           renderMarkers();
           checkSegmentState();
@@ -1249,6 +1283,8 @@
       activeVideo.removeEventListener('playing', onPlayOrCanPlay);
       activeVideo.removeEventListener('pause', clearNextSegmentTimer);
       activeVideo.removeEventListener('ended', clearNextSegmentTimer);
+      activeVideo.removeEventListener('error', onMediaReset);
+      activeVideo.removeEventListener('emptied', onMediaReset);
       cleanupPlaybackModifications(activeVideo);
       activeVideo = null;
     }

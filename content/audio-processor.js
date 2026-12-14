@@ -503,8 +503,10 @@
   function attachToPlayer() {
     if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled)) return;
     if (typeof window !== 'undefined' && window.CineGlowPlayer) {
-      if (window.CineGlowPlayer.video && isWatchPageAllowed()) {
-        initAudio(window.CineGlowPlayer.video);
+      const video = window.CineGlowPlayer.video;
+      // Continue routing a previously captured element across YouTube navigation.
+      if (video && (isWatchPageAllowed() || videoSources.has(video))) {
+        initAudio(video);
       } else if (source) {
         disconnectRecordingTapsFrom(source);
         try {

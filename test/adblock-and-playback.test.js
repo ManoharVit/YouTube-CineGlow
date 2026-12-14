@@ -82,6 +82,8 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
   test('manifest.json adheres to Phase 1 permission lockdown and origin-level host scoping', () => {
     const rawManifest = fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8');
     const manifest = JSON.parse(rawManifest);
+    const rules = manifest.declarative_net_request.rule_resources;
+    assert.equal(rules.find(r => r.id === 'adblock_rules').enabled, false);
 
     const perms = manifest.permissions || [];
     const hostPerms = manifest.host_permissions || [];
@@ -280,6 +282,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     // Simulate ad starting
     player.classList.add('ad-showing');
     adBlock.skipVideoAds();
+    adBlock.checkAdState();
     assert.strictEqual(video.muted, true, 'Video must remain muted during ad');
 
     // Simulate ad finishing
@@ -315,10 +318,13 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     // Swap to video2 mid-ad (YouTube player element recreation)
     const video2 = new MockVideoElement();
     video2.muted = false;
+    player.removeChild(video1);
+    player.appendChild(video2);
     env.elements.set('video.html5-main-video', video2);
     env.elements.set('video', video2);
 
     adBlock.checkAdState();
+    assert.equal(video1.muted, false);
     assert.strictEqual(video2.muted, true, 'Replacement video element must be muted while ad is showing');
   });
 
@@ -347,6 +353,8 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     // Video 2 replaces Video 1 right as ad finishes, and Video 2 is muted
     const video2 = new MockVideoElement();
     video2.muted = true; // New video was mounted in muted state
+    player.removeChild(video1);
+    player.appendChild(video2);
     env.elements.set('video.html5-main-video', video2);
     env.elements.set('video', video2);
 
@@ -355,7 +363,102 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     adBlock.checkAdState();
 
     // Verify video2 is NOT unmuted by stale video1 state
+    assert.equal(video1.muted, false);
     assert.strictEqual(video2.muted, true, 'Replacement video element must not be unmuted by controller using stale element state');
+  });
+
+  for (const muted of [false, true]) {
+    test(`consecutive ads on one video restore the initial state (muted=${muted})`, async () => {
+      const player = new MockElement('div', { id: 'movie_player' });
+      const video = Object.assign(new MockVideoElement(), { muted, playbackRate: 1.25 });
+      const state = () => [video.muted, video.playbackRate, video.hasAttribute('data-cineglow-ad-muted')];
+      player.appendChild(video);
+      env.elements.set('#movie_player', player);
+      player.classList.add('ad-showing');
+      new Function(fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8'))();
+      await new Promise(setImmediate);
+      assert.deepEqual(state(), [true, 16, !muted]);
+
+      video.dispatchEvent(new Event('emptied'));
+      video.dispatchEvent(new Event('loadedmetadata'));
+      video.playbackRate = 1;
+      video.muted = false;
+      video.dispatchEvent(new Event('volumechange'));
+      video.play();
+      assert.deepEqual(state(), [true, 16, !muted]);
+
+      video.dispatchEvent(new Event('loadedmetadata'));
+      player.classList.remove('ad-showing');
+      video.dispatchEvent(new Event('playing'));
+      assert.deepEqual(state(), [muted, 1.25, false]);
+    });
+  }
+
+  test('Shorts only changes its own video and preserves manual adjustments', async () => {
+    window.location.pathname = '/shorts/abcdefghijk';
+    const shorts = new MockElement('div', { id: 'shorts-player' });
+    const makeVideo = () => Object.assign(new MockVideoElement(), { muted: false, playbackRate: 1.25 });
+    const other = makeVideo(), video = makeVideo();
+    env.elements.set('video.html5-main-video', other);
+    env.elements.set('#shorts-player', shorts);
+    shorts.appendChild(video);
+    new Function(fs.readFileSync(path.join(__dirname, '../content/player-manager.js'), 'utf8'))();
+    new Function(fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8'))();
+    await new Promise(setImmediate);
+    const notifyChange = () => window.MutationObserver.instances
+      .filter(observer => observer.target === shorts)
+      .forEach(observer => observer.trigger([{ type: 'attributes', attributeName: 'class', target: shorts }]));
+    shorts.classList.add('ad-showing');
+    notifyChange();
+    assert.deepEqual([other.muted, other.playbackRate], [false, 1.25]);
+    assert.deepEqual([video.muted, video.playbackRate], [true, 16]);
+    video.dispatchEvent(new Event('loadedmetadata'));
+    video.dispatchEvent(new Event('playing'));
+    video.muted = false;
+    video.playbackRate = 1.5;
+    video.dispatchEvent(new Event('volumechange'));
+    video.dispatchEvent(new Event('playing'));
+    assert.equal(video.hasAttribute('data-cineglow-ad-muted'), false);
+    assert.deepEqual([video.muted, video.playbackRate], [false, 1.5]);
+    notifyChange();
+    shorts.classList.remove('ad-showing');
+    notifyChange();
+    assert.equal(video.hasAttribute('data-cineglow-ad-muted'), false);
+    assert.deepEqual([video.muted, video.playbackRate], [false, 1.5]);
+    window.CineGlowAdBlock.teardownKillSwitch();
+    assert.equal(window.MutationObserver.instances.some(o => o.target === shorts), false);
+  });
+
+  test('stored opt-out survives startup and removal of a managed restriction', async () => {
+    const states = [];
+    window.postMessage = msg => {
+      if (msg.type === 'CINEGLOW_SET_ADBLOCK_STATE') states.push(msg.enabled);
+    };
+    chrome.storage.sync._data.adblockEnabled = false;
+    chrome.storage.managed._data.DisableAdBlock = true;
+    new Function(fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8'))();
+    assert.equal(window.CineGlowAdBlock.settings.adblockEnabled, false);
+    await new Promise(setImmediate);
+    for (const fn of chrome.storage.onChanged._listeners) {
+      fn({ DisableAdBlock: { newValue: false } }, 'managed');
+    }
+    assert.deepEqual(states, [false, false]);
+    assert.equal(document.documentElement.classList.contains('aura-adblock'), false);
+  });
+
+  test('ad blocking stays off on a failed settings read and retries on the next toggle', async () => {
+    const get = chrome.storage.managed.get;
+    chrome.storage.managed.get = async () => { throw new Error('temporary storage failure'); };
+    new Function(fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8'))();
+    await new Promise(setImmediate);
+    assert.equal(window.CineGlowAdBlock.settings.adblockEnabled, false);
+    chrome.storage.managed.get = get;
+    for (const fn of chrome.storage.onChanged._listeners) {
+      fn({ adblockEnabled: { newValue: true } }, 'sync');
+    }
+    await new Promise(setImmediate);
+    assert.equal(window.CineGlowAdBlock.settings.adblockEnabled, true);
+    assert.equal(document.documentElement.classList.contains('aura-adblock'), true);
   });
 
   test('disabling AdBlock mid-ad restores modified playback state (muted and 16x speed)', async () => {
@@ -382,11 +485,16 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.strictEqual(video.muted, true, 'Video must be muted during ad');
     assert.strictEqual(video.playbackRate, 16.0, 'Video playbackRate must be 16x during ad');
 
+    video.dispatchEvent(new Event('loadedmetadata'));
     // User disables AdBlock mid-ad via storage sync toggle
     for (const listener of env.chrome.storage.onChanged._listeners) {
       listener({ adblockEnabled: { newValue: false } }, 'sync');
     }
 
+    const { getEventListeners } = require('node:events');
+    assert.equal(getEventListeners(video, 'loadedmetadata').length, 0);
+    assert.equal(getEventListeners(video, 'playing').length, 0);
+    video.dispatchEvent(new Event('playing'));
     assert.strictEqual(video.muted, false, 'Playback mute must be restored when adblock is disabled mid-ad');
     assert.strictEqual(video.playbackRate, 1.0, 'Playback rate must be restored from 16x back to 1.0 when adblock is disabled mid-ad');
   });
@@ -486,8 +594,8 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       false,
       'main-world.js must NOT pollute Object.prototype'
     );
-    assert.ok(mainWorldCode.includes("Object.defineProperty(window, 'adBlocksFound'"), 'must define adBlocksFound on window');
-    assert.ok(mainWorldCode.includes("Object.defineProperty(window, 'hasAllowedInstreamAd'"), 'must define hasAllowedInstreamAd on window');
+    assert.ok(mainWorldCode.includes("defineAdProperty(window, 'adBlocksFound'"), 'must define adBlocksFound on window');
+    assert.ok(mainWorldCode.includes("defineAdProperty(window, 'hasAllowedInstreamAd'"), 'must define hasAllowedInstreamAd on window');
   });
 
   test('main-world.js respects CINEGLOW_SET_ADBLOCK_STATE and restores native APIs on kill switch (CG-FIND-01, CG-FIND-12)', () => {
@@ -552,12 +660,87 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.strictEqual(jumpAheadClicked, false, 'Generic Jump Ahead button must not be clicked during ad');
   });
 
+  test('ad scripts honor a saved opt-out and release their own hooks', async () => {
+    const player = new MockElement('div', { id: 'movie_player' });
+    const video = Object.assign(new MockVideoElement(), { muted: true, playbackRate: 1.25 });
+    player.appendChild(video);
+    player.classList.add('ad-showing');
+    env.elements.set('#movie_player', player);
+    chrome.storage.sync._data.adblockEnabled = false;
+    window.postMessage = data => window.dispatchEvent(Object.assign(new Event('message'), {
+      source: window, origin: window.location.origin, data
+    }));
+    const load = file => new Function(fs.readFileSync(path.join(__dirname, '../content', file), 'utf8'))();
+    const toggle = value => chrome.storage.onChanged._listeners.forEach(
+      fn => fn({ adblockEnabled: { newValue: value } }, 'sync'));
+    const parse = JSON.parse;
+    try {
+      load('main-world.js');
+      window.ytInitialPlayerResponse = { adPlacements: [1, 2, 3] };
+      load('youtube-ads.js');
+      await new Promise(setImmediate);
+      assert.equal(JSON.parse, parse);
+      assert.deepEqual(window.ytInitialPlayerResponse.adPlacements, [1, 2, 3]);
+      for (let i = 0; i < 2; i++) {
+        toggle(true);
+        window.CineGlowAdBlock.checkAdState();
+        assert.equal(video.playbackRate, 16);
+        toggle(false);
+        assert.deepEqual([video.muted, video.playbackRate], [true, 1.25]);
+        assert.equal(JSON.parse, parse);
+        assert.equal(Object.getOwnPropertyDescriptor(window, 'ytInitialPlayerResponse').set, undefined);
+      }
+    } finally {
+      window.dispatchEvent(new Event('cineglow:kill-switch'));
+    }
+  });
+
+  test('ad toggles preserve other scripts wrapping the same browser APIs', async () => {
+    const calls = [];
+    const json = { parse: JSON.parse };
+    const fn = { prototype: { toString: Function.prototype.toString } };
+    class XHR {
+      open() { calls.push('open'); }
+      send() { calls.push('send'); }
+      abort() { calls.push('abort'); }
+    }
+    window.XMLHttpRequest = XHR;
+    window.fetch = async () => calls.push('fetch');
+    const toggle = enabled => window.dispatchEvent(Object.assign(new Event('message'), {
+      source: window, data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled }
+    }));
+    const code = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
+    new Function('JSON', 'Function', 'XMLHttpRequest', code)(json, fn, XHR);
+    try {
+      toggle(true);
+      const methods = [[json, 'parse'], [window, 'fetch'], [fn.prototype, 'toString'],
+        [XHR.prototype, 'open'], [XHR.prototype, 'send'], [XHR.prototype, 'abort']];
+      const wrappers = methods.map(([target, key]) => {
+        const previous = target[key];
+        target[key] = function (...args) { return previous.apply(this, args); };
+        return target[key];
+      });
+      toggle(false);
+      toggle(true);
+      for (const enabled of [true, false]) {
+        if (!enabled) toggle(false);
+        assert.equal(json.parse('{"answer":42}').answer, 42);
+        assert.equal(typeof fn.prototype.toString.call(json.parse), 'string');
+        await window.fetch('/watch');
+        const xhr = new XHR();
+        xhr.open('GET', '/watch');
+        xhr.send();
+        xhr.abort();
+        assert.deepEqual(calls.splice(0), ['fetch', 'open', 'send', 'abort']);
+      }
+      methods.forEach(([target, key], i) => assert.equal(target[key], wrappers[i]));
+    } finally {
+      window.dispatchEvent(new Event('cineglow:kill-switch'));
+    }
+  });
+
   test('FP-1.2: JSON.parse hook checks adBlockEnabled and preserves payloads when adblock is disabled', async () => {
     const mainWorldCode = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
-    assert.ok(
-      mainWorldCode.includes('if (!adBlockEnabled || (isKilled && origJSONParse)) return origJSONParse.apply(this, args);'),
-      'main-world.js must check adBlockEnabled before pruning in JSON.parse hook'
-    );
 
     const listeners = [];
     const testGlobal = {
@@ -598,19 +781,23 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       videoDetails: { title: 'Test Video' }
     });
 
-    // 1. When adblock is enabled (default), JSON.parse prunes ad keys
+    const msgListener = listeners.find(l => l.fn.name === 'handleAdBlockStateMessage');
+    const setEnabled = enabled => msgListener.fn({
+      source: testGlobal.window, data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled }
+    });
+    const original = JSON.parse;
+    assert.equal(testGlobal.JSON.parse, original);
+    const initial = original(samplePayload);
+    testGlobal.window.ytInitialPlayerResponse = initial;
+    setEnabled(false);
+    assert.equal(initial.adPlacements.length, 1);
+    setEnabled(true);
     const parsedEnabled = testGlobal.JSON.parse(samplePayload);
     assert.deepStrictEqual(parsedEnabled.adPlacements, [], 'adPlacements should be pruned when enabled');
     assert.deepStrictEqual(parsedEnabled.playerAds, [], 'playerAds should be pruned when enabled');
 
-    // 2. Disable adblock via CINEGLOW_SET_ADBLOCK_STATE
-    const msgListener = listeners.find(l => l.type === 'message' && l.fn.name === 'handleAdBlockStateMessage');
-    if (msgListener) {
-      msgListener.fn({
-        source: testGlobal.window,
-        data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled: false }
-      });
-    }
+    setEnabled(false);
+    assert.equal(testGlobal.JSON.parse, original);
 
     // 3. When adblock is disabled, JSON.parse preserves ad keys intact
     const parsedDisabled = testGlobal.JSON.parse(samplePayload);
@@ -650,10 +837,9 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.strictEqual(video.hasAttribute('data-cineglow-ad-muted'), false, 'data-cineglow-ad-muted attribute must be removed');
   });
 
-  test('FP-1.4: respects external data-cineglow-ad-muted from main-world and unmutes normal video', async () => {
+  test('a stale DOM marker cannot authorize unmuting', async () => {
     const player = new MockElement('div', { id: 'movie_player' });
     const video = new MockVideoElement();
-    // Simulate main-world having muted the video first and set the attribute
     video.muted = true;
     video.setAttribute('data-cineglow-ad-muted', 'true');
     player.appendChild(video);
@@ -672,11 +858,10 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     player.classList.add('ad-showing');
     adBlock.skipVideoAds();
 
-    // Verify youtube-ads recognizes it was muted by CineGlow, not by user
     player.classList.remove('ad-showing');
     adBlock.checkAdState();
 
-    assert.strictEqual(video.muted, false, 'Video must be unmuted after ad because it was muted by CineGlow');
+    assert.equal(video.muted, true);
     assert.strictEqual(video.hasAttribute('data-cineglow-ad-muted'), false, 'Attribute must be cleaned up');
   });
 
@@ -733,8 +918,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     const mainWorld = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
     const adsJs = fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8');
 
-    // Verify restoreVideoAfterAd only acts when CineGlow actively mutated playback during an ad
-    assert.ok(mainWorld.includes('const hadAdMutation = Boolean(adMuted || acceleratedVideo'), 'restoreVideoAfterAd must guard with hadAdMutation');
+    assert.doesNotMatch(mainWorld, /video\.muted\s*=/);
     assert.strictEqual(mainWorld.includes('state === 2'), false, 'main-world must not unpause state === 2 (paused)');
     assert.strictEqual(adsJs.includes('state === 2'), false, 'youtube-ads must not unpause state === 2 (paused)');
   });
@@ -826,7 +1010,9 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       globalThis.location = env.window.location;
 
       new Function(fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8'))();
-
+      env.window.dispatchEvent(Object.assign(new Event('message'), {
+        source: env.window, data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled: true }
+      }));
       const blockedResp = await env.window.fetch(new URL('https://doubleclick.net/pagead/ads'));
       assert.strictEqual(upstreamCalls, 0, 'Ad URL passed as URL instance must be blocked');
       assert.strictEqual(await blockedResp.text(), '{}');
@@ -845,10 +1031,8 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
   test('restoreFallbackState preserves 16x speed and mute when SponsorBlock fast-forward owns playback', async () => {
     const player = new MockElement('div', { id: 'movie_player' });
     const video = new MockVideoElement();
-    video.playbackRate = 16.0;
-    video.muted = true;
-    video.setAttribute('data-cineglow-sponsor-ff', 'true');
-    video.setAttribute('data-cineglow-ad-muted', 'true');
+    video.playbackRate = 1.25;
+    video.muted = false;
 
     player.appendChild(video);
     env.elements.set('#movie_player', player);
@@ -859,6 +1043,9 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     new Function(code)();
     await new Promise(r => setTimeout(r, 10));
 
+    player.classList.add('ad-showing');
+    window.CineGlowAdBlock.checkAdState();
+    video.setAttribute('data-cineglow-sponsor-ff', 'true');
     globalThis.window.CineGlowAdBlock.cleanup();
 
     assert.strictEqual(video.playbackRate, 16.0, 'AdBlock cleanup must not reset SponsorBlock 16x speed');
@@ -909,6 +1096,9 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       globalThis.location = env.window.location;
 
       new Function(mainWorldCode)();
+      env.window.dispatchEvent(Object.assign(new Event('message'), {
+        source: env.window, data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled: true }
+      }));
 
       // Benign watch/search URL mentioning doubleclick.net in query must NOT be blocked
       await env.window.fetch('https://www.youtube.com/watch?v=abc123&q=doubleclick.net');

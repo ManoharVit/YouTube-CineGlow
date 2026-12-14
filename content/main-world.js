@@ -4,16 +4,11 @@
   'use strict';
 
   let isKilled = false;
-  let adBlockEnabled = true;
+  let adBlockEnabled = false;
   let mainWorldAdInterval = null;
   let adMutationObserver = null;
   let bootstrapObserver = null;
   let observedPlayer = null;
-  let preAdSpeed = 1.0;
-  let acceleratedVideo = null;
-  let preferredPlaybackSpeed = 1.0;
-  let adMuted = false;
-  let userWasMuted = false;
   let isSkippingMainWorld = false;
   let lastMainWorldSkipClickTime = 0;
   let theaterTimer = null;
@@ -26,36 +21,7 @@
   let qualityResumePending = false;
   let lastUpdatedPageData = null;
   let lastUpdatedPageVideoId = null;
-  let origJSONParse = null;
-  let wrappedJSONParse = null;
-  let origFetch = null;
-  let wrappedFetch = null;
-  let origOpen = null;
-  let wrappedOpen = null;
-  let origSend = null;
-  let wrappedSend = null;
-  let origAbort = null;
-  let wrappedAbort = null;
   let configTimers = [];
-  let origFnToString = null;
-  let customFnToString = null;
-
-  try {
-    if (typeof Function !== 'undefined' && Function.prototype && Function.prototype.toString) {
-      origFnToString = Function.prototype.toString;
-      customFnToString = function toString() {
-        if (this === JSON.parse && origJSONParse) return origJSONParse.toString();
-        if (typeof window !== 'undefined' && this === window.fetch && origFetch) return origFetch.toString();
-        if (typeof XMLHttpRequest !== 'undefined') {
-          if (this === XMLHttpRequest.prototype.open && origOpen) return origOpen.toString();
-          if (this === XMLHttpRequest.prototype.send && origSend) return origSend.toString();
-          if (this === XMLHttpRequest.prototype.abort && origAbort) return origAbort.toString();
-        }
-        return origFnToString.apply(this, arguments);
-      };
-      Function.prototype.toString = customFnToString;
-    }
-  } catch (_) {}
 
   const MAIN_SKIP_BUTTON_SELECTOR = [
     '.ytp-ad-skip-button-modern',
@@ -68,310 +34,381 @@
     '.ytp-ad-overlay-close-button'
   ].join(', ');
 
-  // --- Phase 1: Stub YouTube Ad Globals BEFORE any YouTube code runs ---
-  try {
-    let gTag = { cmd: [] };
-    Object.defineProperty(window, 'googletag', {
-      configurable: true,
-      enumerable: false,
-      get: () => gTag,
-      set: (v) => { if (v && typeof v === 'object') gTag = v; }
+  const releaseAdProperties = [];
+  function defineAdProperty(target, name, descriptor) {
+    let saved = Object.getOwnPropertyDescriptor(target, name);
+    if (saved && (!saved.configurable || !saved.writable)) return;
+    const set = value => {
+      saved = { ...(saved ?? { writable: true, enumerable: true, configurable: true }), value };
+      descriptor.set(value);
+    };
+    Object.defineProperty(target, name, { ...descriptor, set });
+    releaseAdProperties.push(() => {
+      if (Object.getOwnPropertyDescriptor(target, name)?.set !== set) return;
+      if (saved) Object.defineProperty(target, name, saved);
+      else delete target[name];
     });
-  } catch (_) {}
+  }
 
-  try {
-    let origYtAds = undefined;
-    Object.defineProperty(window, 'ytAds', {
-      configurable: true,
-      enumerable: false,
-      get: () => (isKilled || !adBlockEnabled ? origYtAds : undefined),
-      set: (v) => { if (isKilled || !adBlockEnabled) origYtAds = v; }
+  function installAdHooks() {
+    // Other scripts can keep references to our wrappers after a toggle.
+    // Give each installation its own predecessors and deactivate it on release.
+    let installed = true;
+    let origJSONParse = null;
+    let wrappedJSONParse = null;
+    let origFetch = null;
+    let wrappedFetch = null;
+    let origOpen = null;
+    let wrappedOpen = null;
+    let origSend = null;
+    let wrappedSend = null;
+    let origAbort = null;
+    let wrappedAbort = null;
+    let origFnToString = null;
+    let customFnToString = null;
+    releaseAdProperties.push(() => {
+      installed = false;
+      if (origFetch && window.fetch === wrappedFetch) {
+        try { window.fetch = origFetch; } catch (_) {}
+      }
+      if (origOpen && typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype.open === wrappedOpen) {
+        try { XMLHttpRequest.prototype.open = origOpen; } catch (_) {}
+      }
+      if (origSend && typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype.send === wrappedSend) {
+        try { XMLHttpRequest.prototype.send = origSend; } catch (_) {}
+      }
+      if (origAbort && typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype.abort === wrappedAbort) {
+        try { XMLHttpRequest.prototype.abort = origAbort; } catch (_) {}
+      }
+      if (origJSONParse && JSON.parse === wrappedJSONParse) {
+        try { JSON.parse = origJSONParse; } catch (_) {}
+      }
+      if (origFnToString && typeof Function !== 'undefined' && Function.prototype && Function.prototype.toString === customFnToString) {
+        try { Function.prototype.toString = origFnToString; } catch (_) {}
+      }
     });
-  } catch (_) {}
 
-  try {
-    let origAdBlocksFound = 0;
-    Object.defineProperty(window, 'adBlocksFound', {
-      configurable: true,
-      enumerable: false,
-      get: () => (isKilled || !adBlockEnabled ? origAdBlocksFound : 0),
-      set: (v) => { if (isKilled || !adBlockEnabled) origAdBlocksFound = v; }
-    });
-    window.yt = window.yt || {};
-    let origYtAdBlocksFound = 0;
-    Object.defineProperty(window.yt, 'adBlocksFound', {
-      configurable: true,
-      enumerable: false,
-      get: () => (isKilled || !adBlockEnabled ? origYtAdBlocksFound : 0),
-      set: (v) => { if (isKilled || !adBlockEnabled) origYtAdBlocksFound = v; }
-    });
-  } catch (_) {}
-
-  try {
-    let origHasAllowedInstreamAd = true;
-    Object.defineProperty(window, 'hasAllowedInstreamAd', {
-      configurable: true,
-      enumerable: false,
-      get: () => (isKilled || !adBlockEnabled ? origHasAllowedInstreamAd : true),
-      set: (v) => { if (isKilled || !adBlockEnabled) origHasAllowedInstreamAd = v; }
-    });
-    window.yt = window.yt || {};
-    let origYtHasAllowedInstreamAd = true;
-    Object.defineProperty(window.yt, 'hasAllowedInstreamAd', {
-      configurable: true,
-      enumerable: false,
-      get: () => (isKilled || !adBlockEnabled ? origYtHasAllowedInstreamAd : true),
-      set: (v) => { if (isKilled || !adBlockEnabled) origYtHasAllowedInstreamAd = v; }
-    });
-  } catch (_) {}
-
-  // --- Phase 2: Deep Player Response Pruning ---
-  const AD_KEYS_TO_DELETE = [
-    'adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams',
-    'adSlotRenderer', 'companionSlot', 'adBreakParams',
-    'adsEngagementPanelConfig', 'adModule',
-    'actionCompanionAdRenderer', 'adBreakServiceRenderer',
-    'adHoverTextButtonRenderer', 'adInfoDialogRenderer',
-    'adLayoutLoggingData', 'adPlacementConfig',
-    'inPlayerAdSlotRenderer', 'instreamAdBreak',
-    'linkedPlayerBytesAdLayoutRenderer', 'playerBytesAdLayoutRenderer',
-    'instreamVideoAdRenderer', 'linearAdSequenceRenderer',
-    'adInfoRenderer', 'promotedSparklesWebRenderer',
-    'adFeedbackRenderer', 'adSurveyRenderer',
-    'playerLegacyDesktopWatchAdsRenderer',
-    'desktopWatchAdsRenderer',
-    'bannerPromoRenderer'
-  ];
-
-  function prunePlayerAds(data, visited = new WeakSet()) {
-    if (isKilled || !adBlockEnabled || !data || typeof data !== 'object') return data;
-    if (visited.has(data)) return data;
-    visited.add(data);
     try {
-      for (const key of AD_KEYS_TO_DELETE) {
-        if (key in data) {
-          if (Array.isArray(data[key])) {
-            data[key] = [];
-          } else {
-            delete data[key];
-          }
-        }
-      }
-
-      if (data.playerResponse && typeof data.playerResponse === 'object') {
-        prunePlayerAds(data.playerResponse, visited);
-      }
-      if (data.raw_player_response && typeof data.raw_player_response === 'object') {
-        prunePlayerAds(data.raw_player_response, visited);
-      }
-
-      if (data.playerConfig) {
-        if (data.playerConfig.adConfig) delete data.playerConfig.adConfig;
-        if (data.playerConfig.adsConfig) delete data.playerConfig.adsConfig;
-      }
-
-      if (data.overlay?.playerOverlayRenderer?.decoratedPlayerBarRenderer) {
-        const dpbr = data.overlay.playerOverlayRenderer.decoratedPlayerBarRenderer.decoratedPlayerBarRenderer;
-        const pb = dpbr?.playerBar?.multiMarkersPlayerBarRenderer || dpbr?.playerBar?.chapteredPlayerBarRenderer;
-        if (pb && pb.adBreakMarkerRenderer) delete pb.adBreakMarkerRenderer;
-      }
-
-      if (Array.isArray(data.engagementPanels)) {
-        data.engagementPanels = data.engagementPanels.filter(
-          (p) => !p?.engagementPanelSectionListRenderer?.targetId?.includes('ads')
-        );
+      if (typeof Function !== 'undefined' && Function.prototype && Function.prototype.toString) {
+        origFnToString = Function.prototype.toString;
+        customFnToString = function toString() {
+          if (!installed) return origFnToString.apply(this, arguments);
+          if (this === wrappedJSONParse && origJSONParse) return origFnToString.call(origJSONParse);
+          if (this === wrappedFetch && origFetch) return origFnToString.call(origFetch);
+          if (this === wrappedOpen && origOpen) return origFnToString.call(origOpen);
+          if (this === wrappedSend && origSend) return origFnToString.call(origSend);
+          if (this === wrappedAbort && origAbort) return origFnToString.call(origAbort);
+          return origFnToString.apply(this, arguments);
+        };
+        Function.prototype.toString = customFnToString;
       }
     } catch (_) {}
-    return data;
-  }
 
-  // --- Phase 3: Global JSON.parse Hook (covers fetch().json() and inline JSON) ---
-  try {
-    if (typeof JSON !== 'undefined' && typeof JSON.parse === 'function') {
-      origJSONParse = JSON.parse;
-      wrappedJSONParse = function parse(...args) {
-        if (!adBlockEnabled || (isKilled && origJSONParse)) return origJSONParse.apply(this, args);
-        const result = origJSONParse.apply(this, args);
-        if (!isKilled && adBlockEnabled && result && typeof result === 'object') {
-          prunePlayerAds(result);
-        }
-        return result;
-      };
-      JSON.parse = wrappedJSONParse;
-    }
-  } catch (_) {}
+    // Install ad-specific globals only after settings are known.
+    try {
+      let gTag = window.googletag ?? { cmd: [] };
+      defineAdProperty(window, 'googletag', {
+        configurable: true,
+        enumerable: false,
+        get: () => gTag,
+        set: (v) => { if (v && typeof v === 'object') gTag = v; }
+      });
+    } catch (_) {}
 
-  // --- Phase 4: Intercept and Sanitize YouTube Global Config Objects ---
-  try {
-    let _rawInitial = window.ytInitialPlayerResponse;
-    if (_rawInitial) prunePlayerAds(_rawInitial);
-    Object.defineProperty(window, 'ytInitialPlayerResponse', {
-      configurable: true,
-      enumerable: true,
-      get: () => _rawInitial,
-      set: (val) => { _rawInitial = prunePlayerAds(val); }
-    });
+    try {
+      let origYtAds = undefined;
+      defineAdProperty(window, 'ytAds', {
+        configurable: true,
+        enumerable: false,
+        get: () => (isKilled || !adBlockEnabled ? origYtAds : undefined),
+        set: (v) => { if (isKilled || !adBlockEnabled) origYtAds = v; }
+      });
+    } catch (_) {}
 
-    let _rawInitialData = window.ytInitialData;
-    if (_rawInitialData) prunePlayerAds(_rawInitialData);
-    Object.defineProperty(window, 'ytInitialData', {
-      configurable: true,
-      enumerable: true,
-      get: () => _rawInitialData,
-      set: (val) => { _rawInitialData = prunePlayerAds(val); }
-    });
+    try {
+      let origAdBlocksFound = 0;
+      defineAdProperty(window, 'adBlocksFound', {
+        configurable: true,
+        enumerable: false,
+        get: () => (isKilled || !adBlockEnabled ? origAdBlocksFound : 0),
+        set: (v) => { if (isKilled || !adBlockEnabled) origAdBlocksFound = v; }
+      });
+      window.yt = window.yt || {};
+      let origYtAdBlocksFound = 0;
+      defineAdProperty(window.yt, 'adBlocksFound', {
+        configurable: true,
+        enumerable: false,
+        get: () => (isKilled || !adBlockEnabled ? origYtAdBlocksFound : 0),
+        set: (v) => { if (isKilled || !adBlockEnabled) origYtAdBlocksFound = v; }
+      });
+    } catch (_) {}
 
-    let _rawYtPlayer = window.ytplayer;
-    if (_rawYtPlayer?.config?.args) {
-      prunePlayerAds(_rawYtPlayer.config.args.raw_player_response);
-      prunePlayerAds(_rawYtPlayer.config.args);
-    }
-    Object.defineProperty(window, 'ytplayer', {
-      configurable: true,
-      enumerable: true,
-      get: () => _rawYtPlayer,
-      set: (val) => {
-        if (!isKilled && adBlockEnabled && val?.config?.args) {
-          prunePlayerAds(val.config.args.raw_player_response);
-          prunePlayerAds(val.config.args);
-          if (val.config.args.ad3_module) val.config.args.ad3_module = null;
-          if (val.config.args.ad_pings) val.config.args.ad_pings = null;
-        }
-        _rawYtPlayer = val;
-      }
-    });
+    try {
+      let origHasAllowedInstreamAd = true;
+      defineAdProperty(window, 'hasAllowedInstreamAd', {
+        configurable: true,
+        enumerable: false,
+        get: () => (isKilled || !adBlockEnabled ? origHasAllowedInstreamAd : true),
+        set: (v) => { if (isKilled || !adBlockEnabled) origHasAllowedInstreamAd = v; }
+      });
+      window.yt = window.yt || {};
+      let origYtHasAllowedInstreamAd = true;
+      defineAdProperty(window.yt, 'hasAllowedInstreamAd', {
+        configurable: true,
+        enumerable: false,
+        get: () => (isKilled || !adBlockEnabled ? origYtHasAllowedInstreamAd : true),
+        set: (v) => { if (isKilled || !adBlockEnabled) origYtHasAllowedInstreamAd = v; }
+      });
+    } catch (_) {}
 
-    const neutralizeYtConfig = () => {
-      if (isKilled || !adBlockEnabled) return;
+    // --- Phase 2: Deep Player Response Pruning ---
+    const AD_KEYS_TO_DELETE = [
+      'adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams',
+      'adSlotRenderer', 'companionSlot', 'adBreakParams',
+      'adsEngagementPanelConfig', 'adModule',
+      'actionCompanionAdRenderer', 'adBreakServiceRenderer',
+      'adHoverTextButtonRenderer', 'adInfoDialogRenderer',
+      'adLayoutLoggingData', 'adPlacementConfig',
+      'inPlayerAdSlotRenderer', 'instreamAdBreak',
+      'linkedPlayerBytesAdLayoutRenderer', 'playerBytesAdLayoutRenderer',
+      'instreamVideoAdRenderer', 'linearAdSequenceRenderer',
+      'adInfoRenderer', 'promotedSparklesWebRenderer',
+      'adFeedbackRenderer', 'adSurveyRenderer',
+      'playerLegacyDesktopWatchAdsRenderer',
+      'desktopWatchAdsRenderer',
+      'bannerPromoRenderer'
+    ];
+
+    function prunePlayerAds(data, visited = new WeakSet()) {
+      if (isKilled || !adBlockEnabled || !data || typeof data !== 'object') return data;
+      if (visited.has(data)) return data;
+      visited.add(data);
       try {
-        if (window.yt?.config_) {
-          if (window.yt.config_.openPopupConfig?.supportedPopups) {
-            window.yt.config_.openPopupConfig.supportedPopups.adBlockMessageViewModel = false;
-            window.yt.config_.openPopupConfig.supportedPopups.adBlockMessageViewModelOld = false;
+        for (const key of AD_KEYS_TO_DELETE) {
+          if (key in data) {
+            if (Array.isArray(data[key])) {
+              data[key] = [];
+            } else {
+              delete data[key];
+            }
           }
-          if (window.yt.config_.EXPERIMENT_FLAGS) {
-            const flags = window.yt.config_.EXPERIMENT_FLAGS;
-            flags.web_gel_timeout_cap = false;
-            flags.web_display_mode = undefined;
-            flags.ab_det_el_h = false;
-            flags.ab_det_gen_re = false;
-          }
+        }
+
+        if (data.playerResponse && typeof data.playerResponse === 'object') {
+          prunePlayerAds(data.playerResponse, visited);
+        }
+        if (data.raw_player_response && typeof data.raw_player_response === 'object') {
+          prunePlayerAds(data.raw_player_response, visited);
+        }
+
+        if (data.playerConfig) {
+          if (data.playerConfig.adConfig) delete data.playerConfig.adConfig;
+          if (data.playerConfig.adsConfig) delete data.playerConfig.adsConfig;
+        }
+
+        if (data.overlay?.playerOverlayRenderer?.decoratedPlayerBarRenderer) {
+          const dpbr = data.overlay.playerOverlayRenderer.decoratedPlayerBarRenderer.decoratedPlayerBarRenderer;
+          const pb = dpbr?.playerBar?.multiMarkersPlayerBarRenderer || dpbr?.playerBar?.chapteredPlayerBarRenderer;
+          if (pb && pb.adBreakMarkerRenderer) delete pb.adBreakMarkerRenderer;
+        }
+
+        if (Array.isArray(data.engagementPanels)) {
+          data.engagementPanels = data.engagementPanels.filter(
+            (p) => !p?.engagementPanelSectionListRenderer?.targetId?.includes('ads')
+          );
         }
       } catch (_) {}
-    };
+      return data;
+    }
 
-    neutralizeYtConfig();
-    configTimers = [
-      setTimeout(neutralizeYtConfig, 500),
-      setTimeout(neutralizeYtConfig, 1500),
-      setTimeout(neutralizeYtConfig, 3000)
-    ];
-    configTimers.forEach((id) => {
-      if (id?.unref) id.unref();
-    });
-  } catch (_) {}
-
-  // --- Phase 5: Ad Endpoint Blocking ---
-  const BLOCK_AD_HOSTS = [
-    'doubleclick.net',
-    'googlesyndication.com'
-  ];
-  const BLOCK_YT_AD_PATHS = [
-    '/youtubei/v1/player/ad_break',
-    '/ptracking',
-    '/api/stats/ads',
-    '/pagead/',
-    '/pcs/activeview'
-  ];
-
-  function shouldBlockUrl(url) {
-    if (!adBlockEnabled || !url) return false;
+    // --- Phase 3: Global JSON.parse Hook (covers fetch().json() and inline JSON) ---
     try {
-      const parsed = new URL(String(url), window.location?.origin || 'https://www.youtube.com');
-      const host = (parsed.hostname || '').toLowerCase();
-      if (BLOCK_AD_HOSTS.some((h) => host === h || host.endsWith('.' + h))) {
-        return true;
+      if (typeof JSON !== 'undefined' && typeof JSON.parse === 'function') {
+        origJSONParse = JSON.parse;
+        wrappedJSONParse = function parse(...args) {
+          if (!installed || !adBlockEnabled || isKilled) return origJSONParse.apply(this, args);
+          const result = origJSONParse.apply(this, args);
+          if (!isKilled && adBlockEnabled && result && typeof result === 'object') {
+            prunePlayerAds(result);
+          }
+          return result;
+        };
+        JSON.parse = wrappedJSONParse;
       }
-      if (/(^|\.)(youtube\.com|youtube-nocookie\.com|googlevideo\.com|googleadservices\.com|google\.com)$/.test(host)) {
-        const path = parsed.pathname || '';
-        return BLOCK_YT_AD_PATHS.some((p) => path.includes(p));
-      }
-      return false;
-    } catch (_) {
-      return [...BLOCK_YT_AD_PATHS, ...BLOCK_AD_HOSTS].some((p) => String(url).includes(p));
-    }
-  }
+    } catch (_) {}
 
-  if (typeof window.fetch === 'function' && typeof Response !== 'undefined') {
-    origFetch = window.fetch;
-    wrappedFetch = function fetch(...args) {
-      if (isKilled && origFetch) {
-        return origFetch.apply(this, args);
-      }
-      const req = args[0];
-      const url = typeof req === 'string'
-        ? req
-        : (req instanceof URL ? req.href : (req?.url || ''));
-      if (shouldBlockUrl(url)) {
-        return Promise.resolve(
-          new Response('{}', {
-            status: 200,
-            statusText: 'OK',
-            headers: { 'Content-Type': 'application/json' }
-          })
-        );
-      }
-      return origFetch.apply(this, args);
-    };
-    window.fetch = wrappedFetch;
-  }
+    // --- Phase 4: Intercept and Sanitize YouTube Global Config Objects ---
+    try {
+      let _rawInitial = window.ytInitialPlayerResponse;
+      if (_rawInitial) prunePlayerAds(_rawInitial);
+      defineAdProperty(window, 'ytInitialPlayerResponse', {
+        configurable: true,
+        enumerable: true,
+        get: () => _rawInitial,
+        set: (val) => { _rawInitial = prunePlayerAds(val); }
+      });
 
-  if (typeof window.XMLHttpRequest !== 'undefined') {
-    origOpen = XMLHttpRequest.prototype.open;
-    origSend = XMLHttpRequest.prototype.send;
-    origAbort = XMLHttpRequest.prototype.abort;
+      let _rawInitialData = window.ytInitialData;
+      if (_rawInitialData) prunePlayerAds(_rawInitialData);
+      defineAdProperty(window, 'ytInitialData', {
+        configurable: true,
+        enumerable: true,
+        get: () => _rawInitialData,
+        set: (val) => { _rawInitialData = prunePlayerAds(val); }
+      });
 
-    wrappedOpen = function open(method, url, ...rest) {
-      if (isKilled && origOpen) {
-        return origOpen.call(this, method, url, ...rest);
+      let _rawYtPlayer = window.ytplayer;
+      if (_rawYtPlayer?.config?.args) {
+        prunePlayerAds(_rawYtPlayer.config.args.raw_player_response);
+        prunePlayerAds(_rawYtPlayer.config.args);
       }
-      this._cineglowAborted = false;
-      this._cineglowUrl = typeof url === 'string' ? url : (url instanceof URL ? url.href : String(url));
-      return origOpen.call(this, method, url, ...rest);
-    };
-    XMLHttpRequest.prototype.open = wrappedOpen;
+      defineAdProperty(window, 'ytplayer', {
+        configurable: true,
+        enumerable: true,
+        get: () => _rawYtPlayer,
+        set: (val) => {
+          if (!isKilled && adBlockEnabled && val?.config?.args) {
+            prunePlayerAds(val.config.args.raw_player_response);
+            prunePlayerAds(val.config.args);
+            if (val.config.args.ad3_module) val.config.args.ad3_module = null;
+            if (val.config.args.ad_pings) val.config.args.ad_pings = null;
+          }
+          _rawYtPlayer = val;
+        }
+      });
 
-    if (typeof origAbort === 'function') {
-      wrappedAbort = function abort(...args) {
-        this._cineglowAborted = true;
-        return origAbort.apply(this, args);
-      };
-      XMLHttpRequest.prototype.abort = wrappedAbort;
-    }
-
-    wrappedSend = function send(...args) {
-      if (isKilled && origSend) {
-        return origSend.apply(this, args);
-      }
-      if (this._cineglowUrl && shouldBlockUrl(this._cineglowUrl)) {
+      const neutralizeYtConfig = () => {
+        if (isKilled || !adBlockEnabled) return;
         try {
-          const mockPayload = this.responseType === 'json' ? {} : '{}';
-          Object.defineProperty(this, 'responseText', { value: '{}', writable: true, configurable: true });
-          Object.defineProperty(this, 'response', { value: mockPayload, writable: true, configurable: true });
-          Object.defineProperty(this, 'status', { value: 200, writable: true, configurable: true });
-          Object.defineProperty(this, 'readyState', { value: 4, writable: true, configurable: true });
-          queueMicrotask(() => {
-            if (isKilled || !adBlockEnabled || this._cineglowAborted) return;
-            this.dispatchEvent(new Event('readystatechange'));
-            this.dispatchEvent(new Event('load'));
-            this.dispatchEvent(new Event('loadend'));
-          });
-          return;
+          if (window.yt?.config_) {
+            if (window.yt.config_.openPopupConfig?.supportedPopups) {
+              window.yt.config_.openPopupConfig.supportedPopups.adBlockMessageViewModel = false;
+              window.yt.config_.openPopupConfig.supportedPopups.adBlockMessageViewModelOld = false;
+            }
+            if (window.yt.config_.EXPERIMENT_FLAGS) {
+              const flags = window.yt.config_.EXPERIMENT_FLAGS;
+              flags.web_gel_timeout_cap = false;
+              flags.web_display_mode = undefined;
+              flags.ab_det_el_h = false;
+              flags.ab_det_gen_re = false;
+            }
+          }
         } catch (_) {}
+      };
+
+      neutralizeYtConfig();
+      configTimers = [
+        setTimeout(neutralizeYtConfig, 500),
+        setTimeout(neutralizeYtConfig, 1500),
+        setTimeout(neutralizeYtConfig, 3000)
+      ];
+      configTimers.forEach((id) => {
+        if (id?.unref) id.unref();
+      });
+    } catch (_) {}
+
+    // --- Phase 5: Ad Endpoint Blocking ---
+    const BLOCK_AD_HOSTS = [
+      'doubleclick.net',
+      'googlesyndication.com'
+    ];
+    const BLOCK_YT_AD_PATHS = [
+      '/youtubei/v1/player/ad_break',
+      '/ptracking',
+      '/api/stats/ads',
+      '/pagead/',
+      '/pcs/activeview'
+    ];
+
+    function shouldBlockUrl(url) {
+      if (!adBlockEnabled || !url) return false;
+      try {
+        const parsed = new URL(String(url), window.location?.origin || 'https://www.youtube.com');
+        const host = (parsed.hostname || '').toLowerCase();
+        if (BLOCK_AD_HOSTS.some((h) => host === h || host.endsWith('.' + h))) {
+          return true;
+        }
+        if (/(^|\.)(youtube\.com|youtube-nocookie\.com|googlevideo\.com|googleadservices\.com|google\.com)$/.test(host)) {
+          const path = parsed.pathname || '';
+          return BLOCK_YT_AD_PATHS.some((p) => path.includes(p));
+        }
+        return false;
+      } catch (_) {
+        return [...BLOCK_YT_AD_PATHS, ...BLOCK_AD_HOSTS].some((p) => String(url).includes(p));
       }
-      return origSend.apply(this, args);
-    };
-    XMLHttpRequest.prototype.send = wrappedSend;
+    }
+
+    if (typeof window.fetch === 'function' && typeof Response !== 'undefined') {
+      origFetch = window.fetch;
+      wrappedFetch = function fetch(...args) {
+        if (!installed || isKilled) {
+          return origFetch.apply(this, args);
+        }
+        const req = args[0];
+        const url = typeof req === 'string'
+          ? req
+          : (req instanceof URL ? req.href : (req?.url || ''));
+        if (shouldBlockUrl(url)) {
+          return Promise.resolve(
+            new Response('{}', {
+              status: 200,
+              statusText: 'OK',
+              headers: { 'Content-Type': 'application/json' }
+            })
+          );
+        }
+        return origFetch.apply(this, args);
+      };
+      window.fetch = wrappedFetch;
+    }
+
+    if (typeof window.XMLHttpRequest !== 'undefined') {
+      origOpen = XMLHttpRequest.prototype.open;
+      origSend = XMLHttpRequest.prototype.send;
+      origAbort = XMLHttpRequest.prototype.abort;
+
+      wrappedOpen = function open(method, url, ...rest) {
+        if (!installed || isKilled) {
+          return origOpen.call(this, method, url, ...rest);
+        }
+        this._cineglowAborted = false;
+        this._cineglowUrl = typeof url === 'string' ? url : (url instanceof URL ? url.href : String(url));
+        return origOpen.call(this, method, url, ...rest);
+      };
+      XMLHttpRequest.prototype.open = wrappedOpen;
+
+      if (typeof origAbort === 'function') {
+        wrappedAbort = function abort(...args) {
+          if (installed) this._cineglowAborted = true;
+          return origAbort.apply(this, args);
+        };
+        XMLHttpRequest.prototype.abort = wrappedAbort;
+      }
+
+      wrappedSend = function send(...args) {
+        if (!installed || isKilled) {
+          return origSend.apply(this, args);
+        }
+        if (this._cineglowUrl && shouldBlockUrl(this._cineglowUrl)) {
+          try {
+            const mockPayload = this.responseType === 'json' ? {} : '{}';
+            Object.defineProperty(this, 'responseText', { value: '{}', writable: true, configurable: true });
+            Object.defineProperty(this, 'response', { value: mockPayload, writable: true, configurable: true });
+            Object.defineProperty(this, 'status', { value: 200, writable: true, configurable: true });
+            Object.defineProperty(this, 'readyState', { value: 4, writable: true, configurable: true });
+            queueMicrotask(() => {
+              if (!installed || isKilled || !adBlockEnabled || this._cineglowAborted) return;
+              this.dispatchEvent(new Event('readystatechange'));
+              this.dispatchEvent(new Event('load'));
+              this.dispatchEvent(new Event('loadend'));
+            });
+            return;
+          } catch (_) {}
+        }
+        return origSend.apply(this, args);
+      };
+      XMLHttpRequest.prototype.send = wrappedSend;
+    }
   }
 
   function getPlayerElement() {
@@ -396,31 +433,6 @@
     );
   }
 
-  function restoreVideoAfterAd(player = getPlayerElement()) {
-    const video = (player && player.querySelector('video')) || document.querySelector('video.html5-main-video') || document.querySelector('video');
-    if (!video) return;
-
-    // Only restore if CineGlow actively muted or accelerated playback during an ad
-    const hadAdMutation = Boolean(adMuted || acceleratedVideo || video.hasAttribute?.('data-cineglow-ad-muted'));
-    if (!hadAdMutation) return;
-
-    const isSponsorFastForwarding = Boolean(video.hasAttribute?.('data-cineglow-sponsor-ff'));
-    if ((adMuted || video.hasAttribute?.('data-cineglow-ad-muted')) && !isSponsorFastForwarding) {
-      if (!userWasMuted) {
-        video.muted = false;
-      }
-      video.removeAttribute?.('data-cineglow-ad-muted');
-      adMuted = false;
-    }
-    userWasMuted = false;
-    if (acceleratedVideo === video && video.playbackRate === 16.0 && !isSponsorFastForwarding) {
-      try {
-        video.playbackRate = preAdSpeed || preferredPlaybackSpeed || 1.0;
-      } catch (_) {}
-    }
-    acceleratedVideo = null;
-  }
-
   // --- Phase 6: Zero-Latency Main-World Ad Skipping ---
   function skipMainWorldAd() {
     if (isKilled || !adBlockEnabled || isSkippingMainWorld) return;
@@ -441,32 +453,11 @@
         if (player && typeof player.skipAd === 'function') {
           try { player.skipAd(); } catch (_) {}
           if (!isAdActive(player)) {
-            restoreVideoAfterAd(player);
             if (!userPausedCurrentNav && !document.hidden) {
               resumePlaybackIfStalled(true);
             }
             return;
           }
-        }
-
-        const video = (player && player.querySelector('video')) || document.querySelector('video.html5-main-video') || document.querySelector('video');
-        if (video) {
-          if (!adMuted) {
-            if (video.playbackRate > 0 && video.playbackRate !== 16.0) {
-              preAdSpeed = video.playbackRate;
-            }
-            const alreadyMutedByCineGlow = Boolean(video.hasAttribute?.('data-cineglow-ad-muted'));
-            userWasMuted = video.muted && !alreadyMutedByCineGlow;
-            if (!video.muted || alreadyMutedByCineGlow) {
-              video.muted = true;
-              video.setAttribute?.('data-cineglow-ad-muted', 'true');
-              adMuted = true;
-            }
-          }
-          acceleratedVideo = video;
-          try {
-            video.playbackRate = 16.0;
-          } catch (_) {}
         }
 
         if (player) {
@@ -496,8 +487,6 @@
             try { el.remove(); } catch (_) {}
           });
         } catch (_) {}
-      } else {
-        restoreVideoAfterAd(player);
       }
     } catch (_) {
     } finally {
@@ -1142,25 +1131,14 @@
   function handleAdBlockStateMessage(event) {
     if (isKilled || !isTrustedSameWindowMessage(event)) return;
     if (event.data?.type === 'CINEGLOW_SET_ADBLOCK_STATE') {
-      const enabled = event.data?.enabled !== undefined
-        ? event.data.enabled
-        : (event.data?.payload?.enabled !== undefined ? event.data.payload.enabled : true);
-      adBlockEnabled = Boolean(enabled);
+      const enabled = (event.data.enabled ?? event.data.payload?.enabled) === true;
+      if (enabled === adBlockEnabled) return;
+      adBlockEnabled = enabled;
+      if (!enabled) return removeAdHooks();
+      installAdHooks();
       syncAdLoop();
-      if (!adBlockEnabled) {
-        if (bootstrapObserver) {
-          bootstrapObserver.disconnect();
-          bootstrapObserver = null;
-        }
-        if (adMutationObserver) {
-          adMutationObserver.disconnect();
-          observedPlayer = null;
-        }
-        restoreVideoAfterAd();
-      } else {
-        startBootstrapObserver();
-        skipMainWorldAd();
-      }
+      startBootstrapObserver();
+      skipMainWorldAd();
     }
   }
 
@@ -1169,9 +1147,6 @@
     if (event.data?.type === 'CINEGLOW_SET_PREFERRED_SPEED') {
       const speed = event.data?.speed;
       if (typeof speed === 'number' && speed > 0 && speed <= 15) {
-        preferredPlaybackSpeed = speed;
-        preAdSpeed = speed;
-
         try {
           const video = document.querySelector('#movie_player video.html5-main-video') || document.querySelector('video');
           if (video && (video.playbackRate > 15 || video.hasAttribute?.('data-cineglow-sponsor-ff'))) {
@@ -1292,6 +1267,15 @@
     lastUpdatedPageVideoId = null;
     clearTimeout(theaterTimer);
     clearNavRecoveryTimers();
+    removeAdHooks();
+    detachPageListeners();
+  }
+
+  function removeAdHooks() {
+    adBlockEnabled = false;
+    for (const release of releaseAdProperties.splice(0)) {
+      try { release(); } catch (_) {}
+    }
     configTimers.forEach((id) => clearTimeout(id));
     configTimers = [];
     if (mainWorldAdInterval) {
@@ -1307,28 +1291,9 @@
       adMutationObserver = null;
     }
     observedPlayer = null;
+  }
 
-    restoreVideoAfterAd();
-
-    if (origFetch && window.fetch === wrappedFetch) {
-      try { window.fetch = origFetch; } catch (_) {}
-    }
-    if (origOpen && typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype.open === wrappedOpen) {
-      try { XMLHttpRequest.prototype.open = origOpen; } catch (_) {}
-    }
-    if (origSend && typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype.send === wrappedSend) {
-      try { XMLHttpRequest.prototype.send = origSend; } catch (_) {}
-    }
-    if (origAbort && typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype.abort === wrappedAbort) {
-      try { XMLHttpRequest.prototype.abort = origAbort; } catch (_) {}
-    }
-    if (origJSONParse && JSON.parse === wrappedJSONParse) {
-      try { JSON.parse = origJSONParse; } catch (_) {}
-    }
-    if (origFnToString && typeof Function !== 'undefined' && Function.prototype && Function.prototype.toString === customFnToString) {
-      try { Function.prototype.toString = origFnToString; } catch (_) {}
-    }
-
+  function detachPageListeners() {
     document.documentElement?.removeAttribute('data-cineglow-theater');
     window.removeEventListener('message', handleQualityMessage);
     window.removeEventListener('message', handleStatsMessage);

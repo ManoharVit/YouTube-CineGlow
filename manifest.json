@@ -28,7 +28,7 @@
     "rule_resources": [
       {
         "id": "adblock_rules",
-        "enabled": true,
+        "enabled": false,
         "path": "rules/adblock.json"
       }
     ]
