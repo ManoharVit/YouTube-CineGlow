@@ -26,6 +26,8 @@
   let activePlayer = null;
   let segments = [];
   const segmentCache = new Map();
+  let chapterObserver = null;
+  let chapterRoot = null;
   const unskippedSegments = new Set();
   let abortController = null;
   let segmentRequest = 0;
@@ -399,6 +401,7 @@
     } catch (_) {}
 
     if (!settings.sponsorBlockEnabled) {
+      stopChapterWatch();
       clearNextSegmentTimer();
       cleanupPlaybackModifications();
       removeMarkers();
@@ -451,6 +454,7 @@
       }
       if (changed) {
         if (!settings.sponsorBlockEnabled) {
+          stopChapterWatch();
           segmentRequest++;
           abortController?.abort();
           segments = [];
@@ -570,7 +574,9 @@
       const macroSelector = 'ytd-macro-markers-list-item-renderer, #macro-markers ytd-macro-markers-list-item-renderer';
       let macroMarkers = root.querySelectorAll(macroSelector);
       if (!macroMarkers.length) {
-        const panelRoot = document.querySelector('#panels, ytd-engagement-panel-section-list-renderer, #macro-markers');
+        const panelRoot = chapterPanel() || document.querySelector('ytd-engagement-panel-section-list-renderer');
+        const owner = panelRoot?.closest('ytd-watch-flexy, ytd-watch-grid')?.getAttribute('video-id');
+        if (owner && owner !== getVideoId()) return detected;
         macroMarkers = (panelRoot || document).querySelectorAll(macroSelector);
       }
       for (let i = 0; i < macroMarkers.length; i++) {
@@ -632,7 +638,7 @@
     const cacheKey = `${videoId}:${[...cats].sort().join(',')}`;
 
     if (segmentCache.has(cacheKey)) {
-      return segmentCache.get(cacheKey);
+      return mergeChapters(segmentCache.get(cacheKey));
     }
 
     if (abortController) {
@@ -704,6 +710,19 @@
       }
     }
 
+    // Cache community data only. The chapter panel can arrive or change later.
+    if (apiFetchSucceeded) {
+      segmentCache.set(cacheKey, normalized);
+      if (segmentCache.size > 50) {
+        const oldestKey = segmentCache.keys().next().value;
+        segmentCache.delete(oldestKey);
+      }
+    }
+    return mergeChapters(normalized);
+  }
+
+  function mergeChapters(existing) {
+    const normalized = existing.filter(s => s.source !== 'chapter');
     const chapters = detectChaptersFromDOM();
     for (const ch of chapters) {
       const overlaps = normalized.some((s) =>
@@ -717,17 +736,49 @@
       }
     }
 
-    normalized.sort((a, b) => a.start - b.start);
+    return normalized.sort((a, b) => a.start - b.start);
+  }
 
-    if (isThirdPartyDisabled || apiFetchSucceeded || chapters.length > 0) {
-      segmentCache.set(cacheKey, normalized);
-      if (segmentCache.size > 50) {
-        const oldestKey = segmentCache.keys().next().value;
-        segmentCache.delete(oldestKey);
-      }
+  function stopChapterWatch() {
+    chapterObserver?.disconnect();
+    chapterObserver = null;
+    chapterRoot = null;
+  }
+
+  function chapterPanel() {
+    return document.getElementById('panels') || document.getElementById('macro-markers');
+  }
+
+  function syncChapterPanel(rescan = false) {
+    if (isKilled || window.CineGlowKilled || !settings.sponsorBlockEnabled ||
+        !currentVideoId || getVideoId() !== currentVideoId || window.location.pathname !== '/watch') {
+      return stopChapterWatch();
     }
 
-    return normalized;
+    if (rescan) segments = mergeChapters(segments);
+    const panel = chapterPanel();
+    const root = panel || getActivePlayerElement()?.closest('ytd-watch-flexy, ytd-watch-grid');
+    if (root === chapterRoot) return;
+    stopChapterWatch();
+    if (!root || typeof MutationObserver !== 'function') return;
+
+    chapterRoot = root;
+    const row = 'ytd-macro-markers-list-item-renderer';
+    const observer = new MutationObserver(records => {
+      if (observer !== chapterObserver) return;
+      // Before the panel mounts, only check for its ID. Never scan the watch tree.
+      if (!panel) {
+        if (!chapterPanel()) return;
+      } else if (!records.some(({ target, addedNodes, removedNodes }) =>
+        target.closest?.(row) || target.parentElement?.closest(row) ||
+        [...addedNodes, ...removedNodes].some(n => n.matches?.(row) || n.querySelector?.(row))
+      )) return;
+      if (getVideoId() !== currentVideoId) return;
+      syncChapterPanel(true);
+      renderMarkers();
+    });
+    chapterObserver = observer;
+    observer.observe(root, { childList: true, subtree: true, characterData: !!panel });
   }
 
   function renderMarkers() {
@@ -1112,7 +1163,8 @@
     }
   }
 
-  function onMetadataOrDurationChange() {
+  function onMetadataOrDurationChange(event) {
+    if (event.type === 'loadedmetadata') syncChapterPanel(true);
     renderMarkers();
     checkSegmentState();
   }
@@ -1197,6 +1249,7 @@
     }
 
     if (!settings.sponsorBlockEnabled) {
+      stopChapterWatch();
       clearNextSegmentTimer();
       removeMarkers();
       dismissNotice();
@@ -1205,6 +1258,7 @@
 
     const changedVideo = vId !== currentVideoId;
     if (changedVideo || refresh === true) {
+      stopChapterWatch();
       const request = ++segmentRequest;
       abortController?.abort();
       currentVideoId = vId;
@@ -1221,11 +1275,13 @@
         if (!isKilled && settings.sponsorBlockEnabled && request === segmentRequest &&
             currentVideoId === vId && getVideoId() === vId) {
           segments = segs;
+          syncChapterPanel();
           renderMarkers();
           checkSegmentState();
         }
       }
     } else {
+      if (refresh?.type) syncChapterPanel(true);
       renderMarkers();
       checkSegmentState();
     }
@@ -1252,6 +1308,7 @@
   function teardownKillSwitch() {
     if (isKilled) return;
     isKilled = true;
+    stopChapterWatch();
     settings.sponsorBlockEnabled = false;
     window.CineGlowKilled = true;
 

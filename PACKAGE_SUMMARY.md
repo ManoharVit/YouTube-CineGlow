@@ -1,12 +1,9 @@
-# Chrome Web Store Package Summary — CineGlow Pro for YouTube v3.0.0
+# Chrome Web Store Package Summary — CineGlow Pro for YouTube v3.0.1
 
-**Release Version:** `3.0.0`  
-**Manifest Version:** `3` (Manifest V3 compliant)  
-**Package Archive:** [`YouTube-CineGlow-v3.0.0.zip`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/YouTube-CineGlow-v3.0.0.zip)  
-**Package Size:** `390.1 KB` (399,497 bytes)  
-**File Count:** 53 entries (46 files, 7 directories)  
-**SHA-256 Checksum:** `6990f13f071aa778316b97872f83b62e40d8c497e050278f34301b7c34c45d79`  
-**Last Updated:** December 6, 2026  
+- Release candidate `3.0.1` (Manifest V3)
+- [YouTube-CineGlow-v3.0.1.zip](YouTube-CineGlow-v3.0.1.zip)
+- 396591 bytes, 46 files
+- [SHA-256 checksum](YouTube-CineGlow-v3.0.1.zip.sha256)
 
 ---
 
@@ -17,7 +14,7 @@
 |---|---|---|
 | **Extension Name** | `CineGlow Pro for YouTube` | Max 45 chars (Current: 24 chars) |
 | **Short Name** | `CineGlow Pro` | Max 12 chars (Current: 12 chars) |
-| **Version** | `3.0.0` | Matches `manifest.json` & `package.json` |
+| **Version** | `3.0.1` | Matches `manifest.json` & `package.json` |
 | **Category** | `Photos` / `Accessibility` | Single primary category |
 | **Primary Language** | `English` | |
 
@@ -38,17 +35,11 @@ Customise YouTube viewing with ambient lighting and related playback, audio, dis
 
 ---
 
-## 2. Release Notes / "What's New in v3.0.0" (for Reviewers & Users)
+## 2. Release notes for v3.0.1
 
-```text
-Version 3.0.0:
-• ScreenX Mode (Default ON) & Dark Cinema Watch Theme: 4-sided frame edge extrusion (640×360 canvas, calibrated 16px blur, outermost perimeter sampling, multi-stop radial mask) paired with readable translucent controls even on YouTube Light Theme.
-• Live-Tinted Popup & Offline Fonts: Unified Glow | Video | Audio | Tools tab interface using bundled offline .woff2 fonts (Bricolage Grotesque & Noto Emoji) and a willReadFrequently offscreen edge color sampler.
-• Opt-In Volume Normalizer & Audio/Speed Hardening: Opt-in (false default) player-volume-compensated dynamics normalizer (-18 dB / 4:1 / +3.5 dB makeup) with lazy AudioContext initialization, double-click 1.0x speed reset, and SPA/ad speed persistence.
-• SponsorBlock & Chapter Skipping (Default ON) + Opt-In Hide AI Videos: Client-side sponsor/promo skipping alongside opt-in hiding of YouTube-disclosed synthetic content across Home/Search/Shorts feeds and Watch pages.
-• Video Tab Organization & Opt-In Lock Video Quality: Framing & Focus, Picture Filters, Playback & Quality (opt-in Lock Video Quality default OFF + Resolution), and Codec Blockers.
-• End Screens, Shorts, Auto-Crop, A-B Looper & MV3 Hardening: Info-card teaser suppression (.ytp-cards-teaser / .ytp-cards-button), MutationObserver-backed Shorts filtering, overlay-tolerant Auto-Crop Black Bars, centralized MV3 message authorization, and AbortSignal-aware network backoff.
-```
+- CineGlow respects your ad-blocking settings and restores mute and speed after consecutive ads.
+- Audio stays connected when you switch to or from the miniplayer.
+- SponsorBlock ignores stale timestamps and marks possible sponsors even when chapters load late. Chapter hints never trigger a skip or speed change.
 
 ---
 

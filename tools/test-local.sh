@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tools/test-local.sh — Launch Chrome with CineGlow Pro v3.0.0 unpacked in an isolated profile
+# tools/test-local.sh — Launch unpacked CineGlow Pro in an isolated profile
 
 set -euo pipefail
 
@@ -72,7 +72,7 @@ if [[ ! -f "$EXT_DIR/manifest.json" ]]; then
 fi
 
 echo "================================================================="
-echo "   CineGlow Pro v3.0.0 — Local Development Test Launcher         "
+echo "   CineGlow Pro for YouTube — Local Development Test Launcher    "
 echo "================================================================="
 echo "Extension Root: $EXT_DIR"
 echo "Profile Dir:    $PROFILE_DIR"

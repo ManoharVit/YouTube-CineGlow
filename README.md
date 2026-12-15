@@ -1,4 +1,4 @@
-# CineGlow Pro for YouTube (v3.0.0)
+# CineGlow Pro for YouTube (v3.0.1)
 
 [![Install on Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install%20CineGlow%20Pro-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/kfpebocfocjcmkgbgohobgailefaiogj?utm_source=item-share-cb)
 
@@ -24,6 +24,12 @@ There are playback tools too: a 5-band equaliser, opt-in Volume Normalizer, volu
 | ![Theatre layout](store_assets/screenshot_4_theatre_mode.png) | ![Letterbox auto-crop](store_assets/screenshot_autocrop_blackbars.png) |
 |:---:|:---:|
 | Distraction-free theatre framing | Auto-detect and crop letterbox black bars |
+
+## What's new in version 3.0.1
+
+- CineGlow restores mute and playback speed after consecutive ads and respects ad-blocking preferences and managed policies.
+- Audio stays connected when you move a video into or out of YouTube’s miniplayer.
+- SponsorBlock detects chapters that load late and ignores timestamps from the previous video.
 
 ## What's new in version 3.0.0
 
@@ -118,7 +124,7 @@ The draggable stats panel shows display and video frame rates, dropped frames, g
 - **Hide End Screens** (`true` by default) removes end-card overlays plus top-right `.ytp-cards-teaser` / `.ytp-cards-button` player overlays.
 - **Restore Annotations** (opt-in) restores archived notes, speech bubbles, and spotlights where available.
 - **Ad Blocker** (default ON) skips ads, prunes ad payloads, dismisses anti-adblock enforcement backdrops, and applies bundled ad and tracker DNR rules (`rules/adblock.json`).
-- **SponsorBlock** (`Auto-skip` or `16x Fast-forward`, default ON) marks and skips sponsored segments (plus chapter fallback) with Undo support.
+- **SponsorBlock** (on by default) skips or fast-forwards community segments at 16× with Undo support. Chapter hints only show a “Possible sponsor” marker.
 
 YouTube changes its player and page layout regularly, so features that depend on those elements may need updates.
 
@@ -146,13 +152,11 @@ The manifest declares Chrome 111 as the minimum version. Individual media and re
 
 ## Verify & package
 
-- Run static lint & MV3 safety checks: `npm run lint`
-- Run the automated test suite (`495` tests across `91` suites): `npm test`
-- Run the Hide AI detector evaluation gate (`21` cases): `npm run eval:hide-ai`
-- Verify unpacked and release zip size budgets: `npm run check:size`
-- Run the real-Chromium MV3 E2E smoke test on the local SPA fixture: `npm run test:e2e`
-- Launch Chrome with the extension unpacked in an isolated profile: `npm run test:local`
-- Build the release archive (`YouTube-CineGlow-v3.0.0.zip`): `npm run package`
+1. Run `npm run lint`.
+2. Run `npm run package` with Git and Python 3.7+ to build `YouTube-CineGlow-v3.0.1.zip` from tracked working files. Existing archives are preserved.
+3. Run `npm run verify:package` to compare every archived file with the checkout. For a new release, independently verify the SHA-256 and record it in the adjacent `.zip.sha256` file.
+4. Run `npm test`, `npm run eval:hide-ai`, `npm run check:size` and `npm run test:e2e`.
+5. Use `npm run test:local` to launch the unpacked extension in an isolated Chrome profile.
 
 ### Dev & store asset tooling (`tools/`)
 
@@ -188,7 +192,7 @@ content/
   blackbar.js              Overlay-tolerant black-border detection and clipPath auto-crop
   ab-loop.js               Interactive A-B section looper & Shadow DOM HUD
   lights-out.js            Lights Out focus dimmer (Shift+D)
-  sponsor-skip.js          SponsorBlock + chapter segment skipping
+  sponsor-skip.js          SponsorBlock community segments and chapter hints
   stats-overlay.js         Playback statistics and frame-timing HUD (Shadow DOM CSS; legacy stats-overlay.css)
   audio-processor.js       Compression, volume, EQ, and frequency analysis
   pip-button.js            Picture-in-picture control

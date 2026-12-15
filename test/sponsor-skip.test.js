@@ -582,19 +582,24 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
   });
 
   describe('9. SPA Navigation & Edge Cases', () => {
+    function addChapter(panel, title, time) {
+      const item = new MockElement('ytd-macro-markers-list-item-renderer');
+      const heading = new MockElement('h3', { class: 'macro-markers' });
+      const stamp = new MockElement('div', { id: 'time' });
+      heading.textContent = title;
+      stamp.textContent = time;
+      item.appendChild(heading);
+      item.appendChild(stamp);
+      return panel.appendChild(item);
+    }
+
+    const observerFor = root => window.MutationObserver.instances.find(o => o.target === root);
+
     test('YouTube h3 chapter titles produce a marker only', async () => {
       const panel = new MockElement('div', { id: 'panels' });
       env.elements.set('#panels', panel);
-      for (const [title, time] of [['Sponsor iFixit', '0:54'], ['Review', '1:14']]) {
-        const item = new MockElement('ytd-macro-markers-list-item-renderer');
-        const heading = new MockElement('h3', { class: 'macro-markers' });
-        const stamp = new MockElement('div', { id: 'time' });
-        heading.textContent = title;
-        stamp.textContent = time;
-        item.appendChild(heading);
-        item.appendChild(stamp);
-        panel.appendChild(item);
-      }
+      addChapter(panel, 'Sponsor iFixit', '0:54');
+      addChapter(panel, 'Review', '1:14');
       chrome.runtime.sendMessage = (_, reply) => reply({ success: true, segments: [] });
       video.currentTime = 56;
       loadSponsorSkip();
@@ -606,6 +611,92 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
         api.checkSegmentState();
         assert.deepEqual([video.currentTime, video.muted, video.playbackRate], [56, false, 1]);
       }
+    });
+
+    test('a late panel adds a hint after an empty response without refetching', async () => {
+      const watch = new MockElement('ytd-watch-flexy');
+      player.remove();
+      document.body.appendChild(watch);
+      watch.appendChild(player);
+      let requests = 0;
+      chrome.runtime.sendMessage = (_, reply) => {
+        requests++;
+        reply({ success: true, segments: [] });
+      };
+      loadSponsorSkip();
+      await new Promise(setImmediate);
+      const api = window.CineGlowSponsorBlock;
+      assert.deepEqual(api.getSegments(), []);
+      video.currentTime = 56;
+      const panel = watch.appendChild(new MockElement('div', { id: 'panels' }));
+      env.elements.set('#panels', panel);
+      addChapter(panel, 'Sponsor iFixit', '0:54');
+      addChapter(panel, 'Review', '1:14');
+      observerFor(watch)?.trigger([{ target: watch, addedNodes: [panel], removedNodes: [] }]);
+
+      assert.equal(player.querySelector('.cineglow-sponsor-marker')?.title, 'Possible sponsor (0:54 - 1:14)');
+      assert.deepEqual([video.currentTime, video.muted, video.playbackRate], [56, false, 1]);
+      assert.equal(observerFor(watch), undefined);
+      assert.ok(observerFor(panel));
+      await api.updateForCurrentVideo(true);
+      assert.equal(api.getSegments()[0].source, 'chapter');
+      assert.equal(requests, 1);
+    });
+
+    test('late rows respect confirmed skips and replace provisional chapter ends', async () => {
+      const panel = new MockElement('div', { id: 'panels' });
+      env.elements.set('#panels', panel);
+      chrome.runtime.sendMessage = (_, reply) => reply({
+        success: true, segments: [{ segment: [52, 65], category: 'sponsor' }]
+      });
+      loadSponsorSkip();
+      await new Promise(setImmediate);
+      const api = window.CineGlowSponsorBlock;
+      const rows = [addChapter(panel, 'Sponsor iFixit', '0:54'), addChapter(panel, 'Sponsor', '2:10')];
+      const notify = addedNodes => observerFor(panel)?.trigger([{ target: panel, addedNodes, removedNodes: [] }]);
+      notify(rows);
+      assert.equal(api.getSegments()[1]?.end, 150);
+      const marker = player.querySelector('.cineglow-sponsor-marker');
+      notify([new MockElement('div')]);
+      assert.equal(player.querySelector('.cineglow-sponsor-marker'), marker);
+      const next = addChapter(panel, 'Review', '2:55');
+      notify([next]);
+      notify([next]);
+      assert.deepEqual(api.getSegments().map(s => [s.source, s.start, s.end]), [
+        ['sponsorblock', 52, 65], ['chapter', 130, 175]
+      ]);
+      assert.equal(player.querySelectorAll('.cineglow-sponsor-marker').length, 2);
+      const heading = rows[1].querySelector('h3');
+      heading.textContent = 'Review';
+      observerFor(panel).trigger([{ type: 'characterData', target: { parentElement: heading } }]);
+      assert.deepEqual(api.getSegments().map(s => s.source), ['sponsorblock']);
+    });
+
+    test('navigation, disable and teardown retire the previous chapter observer', async () => {
+      chrome.runtime.sendMessage = (_, reply) => reply({ success: true, segments: [] });
+      loadSponsorSkip();
+      await new Promise(setImmediate);
+      const api = window.CineGlowSponsorBlock;
+      const watch = new MockElement('ytd-watch-flexy', { 'video-id': api.getVideoId() });
+      const panel = watch.appendChild(new MockElement('div', { id: 'panels' }));
+      env.elements.set('#panels', panel);
+      addChapter(panel, 'Sponsor', '0:54');
+      document.dispatchEvent(new Event('yt-page-data-updated'));
+      assert.equal(api.getSegments().length, 1);
+      const old = observerFor(panel);
+      window.location.search = '?v=videoB';
+      await api.updateForCurrentVideo();
+      assert.equal(old.target, null);
+      assert.deepEqual(api.getSegments(), []);
+      const toggle = value => chrome.storage.onChanged._listeners.forEach(
+        fn => fn({ sponsorBlockEnabled: { newValue: value } }, 'sync'));
+      toggle(false);
+      assert.equal(observerFor(panel), undefined);
+      toggle(true);
+      await new Promise(setImmediate);
+      assert.ok(observerFor(panel));
+      api.teardownKillSwitch();
+      assert.equal(observerFor(panel), undefined);
     });
 
     test('chapter guesses never seek, mute or speed up playback', async () => {

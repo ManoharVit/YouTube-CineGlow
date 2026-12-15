@@ -5,6 +5,15 @@ The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ---
 
+## [3.0.1] — Unreleased
+
+### Fixed
+- Respect saved ad-blocking preferences and managed restrictions at startup.
+- Restore mute and playback speed after consecutive ads on the affected player.
+- Keep audio connected when moving the same video into and out of the miniplayer.
+- Clear SponsorBlock playback changes on media reset and ignore stale timestamps.
+- Detect late-loading chapters as markers only. Community segments take priority.
+
 ## [3.0.0] — 2026-11-28
 
 Major release introducing ScreenX Mode, SponsorBlock, live popup tinting, Hide AI Videos, UI/default refinements, MV3 security hardening, and real-Chromium QA automation (consolidating all post-`v2.4.0` updates):

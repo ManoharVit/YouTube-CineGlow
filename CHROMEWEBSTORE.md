@@ -46,7 +46,7 @@ HANDY PLAYER TOOLS & STREAMING COMFORT
 
 • Floating Player Toolbar: Quick access to Picture-in-Picture, PNG Frame Snapshots, local video recording (MKV/WebM/MP4 with audio track status), and a 0.1×–10× Speed Menu.  
 • A-B Section Looper: Repeat any segment with `[` Set A, `]` Set B, `\` Toggle, `Esc`/`Backspace` Clear, timeline range markers, and on-player HUD.  
-• Ad Blocker & SponsorBlock: Skips video ads and sponsored/promo segments automatically with one-click Undo and native chapter fallback.  
+• Ad Blocker & SponsorBlock skip ads and community-reported sponsor segments. Chapter hints only add markers.
 • Real-Time Stats HUD: Draggable telemetry overlay showing FPS, dropped frames, resolution, bitrate, codec/color info, and frame timing.  
 • Optional Page Controls: Auto-Pause on tab/app switch, Return Dislikes, Hide Shorts, Hide AI Videos *(Testing Phase)*, Hide End Screens, and Restore Annotations.
 
@@ -98,7 +98,7 @@ English
 
 ## Permission explanations
 
-This table matches the permissions in the current `manifest.json` (`v3.0.0`).
+This table matches the permissions in `manifest.json` for v3.0.1.
 
 | Permission or host | Type | Use |
 |---|---|---|
@@ -141,6 +141,7 @@ The project's data-use declarations are:
 
 | Version | Date | Changes | Listing status |
 |---|---|---|---|
+| 3.0.1 | — | Ad playback recovery, miniplayer audio and late chapter detection | Unreleased |
 | 3.0.0 | 2026-11-28 | Major feature & hardening release: ScreenX Mode (default ON), Dark Cinema styling, live-tinted popup (`Glow \| Video \| Audio \| Tools`) with offline fonts, opt-in Volume Normalizer (`audioNormalizer: false` default) with player volume tracking, SponsorBlock + chapter skipping, A-B Looper HUD, Lights Out 95%, Hide End Screens info-card teasers, opt-in Lock Video Quality (default OFF), opt-in Hide AI Videos (`Testing Phase`), MV3 hardening, refreshed CWS screenshots & 1080p demo video, and 495 tests across 91 suites + eval & Chromium E2E gates | Published / Assets Refreshed |
 | 2.4.0 | 2026-11-12 | Added interactive A-B Section Looper, Lights Out focus dimmer (`Shift+D`), recording `AUDIO`/`NO AUDIO` badge, Theater hover-reveal masthead, Brave-grade AdBlock overhaul, CSP-safe black-bar scanner, and local Chrome test launcher | Archived |
 | 2.3.0 | 2026-11-11 | Chrome Web Store compliance patch: trademark name alignment to "CineGlow Pro for YouTube", dead downloader code and permissions purged, mute state preservation and replacement element tracking fixes, audio dynamic headroom scaling, and 550ms sync storage throttle | Archived |

@@ -73,6 +73,13 @@ describe('Manifest & Packaging QA Checks (MAN-01 through MAN-06)', () => {
   test('MAN-01: manifest.json is MV3, valid semver, and fits Chrome Web Store metadata limits', () => {
     assert.strictEqual(manifest.manifest_version, 3);
     assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
+    assert.equal(manifest.version_name, `${manifest.version} Pro`);
+    const lock = require('../package-lock.json');
+    assert.equal(require('../package.json').version, manifest.version);
+    assert.equal(lock.version, manifest.version);
+    assert.equal(lock.packages[''].version, manifest.version);
+    const popup = fs.readFileSync(path.join(REPO_ROOT, manifest.action.default_popup), 'utf8');
+    assert.ok(popup.includes(`<span class="header-version-pill">v${manifest.version}</span>`));
     assert.ok(manifest.name && manifest.name.length <= 75, 'name must fit Web Store 75-char limit');
     assert.ok(manifest.description && manifest.description.length <= 132, 'description must fit Web Store 132-char limit');
   });
@@ -84,6 +91,8 @@ describe('Manifest & Packaging QA Checks (MAN-01 through MAN-06)', () => {
       assert.ok(fs.existsSync(path.join(REPO_ROOT, rel)), `Missing referenced file on disk: ${rel}`);
     }
     assert.ok(fs.existsSync(ZIP_PATH), `Release zip missing: ${path.basename(ZIP_PATH)}`);
+    const packed = execFileSync('unzip', ['-p', ZIP_PATH, 'manifest.json']);
+    assert.deepStrictEqual(packed, fs.readFileSync(MANIFEST_PATH));
     const zipEntries = new Set(
       execFileSync('unzip', ['-Z1', ZIP_PATH], { encoding: 'utf8' })
         .split(/\r?\n/)

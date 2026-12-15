@@ -1,6 +1,6 @@
 {
   "name": "cineglow-pro-for-youtube",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "CineGlow Pro for YouTube: Soft ambient lighting, balanced audio with EQ and volume boost, cleaner cinema layouts, and quick playback tools for YouTube.",
   "scripts": {
     "lint": "node scripts/lint-check.js",
@@ -9,7 +9,8 @@
     "test:local": "./tools/test-local.sh",
     "eval:hide-ai": "node scripts/eval-hide-ai.js",
     "check:size": "node scripts/bundle-size-check.js",
-    "package": "zip -r YouTube-CineGlow-v3.0.0.zip manifest.json managed-schema.json README.md LICENSE background content popup shared icons rules -x '*.DS_Store*'"
+    "package": "python3 scripts/package-release.py",
+    "verify:package": "python3 scripts/package-release.py --check"
   },
   "devDependencies": {
     "puppeteer": "^25.17.0"

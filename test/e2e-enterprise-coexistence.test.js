@@ -1940,11 +1940,12 @@ describe('Tier 2: Boundary & Corner Cases (70 Tests)', () => {
       assert.strictEqual(effectiveQuality, 'hd720');
     });
 
-    test('T2-F11-04: CRX Package Hash Integrity & Tamper Check', () => {
-      const zipPath = path.join(REPO_ROOT, 'YouTube-CineGlow-v3.0.0.zip');
+    test('T2-F11-04: release ZIP matches its pinned SHA-256', () => {
+      const zipPath = path.join(REPO_ROOT, `YouTube-CineGlow-v${manifest.version}.zip`);
       const buffer = fs.readFileSync(zipPath);
       const hash = crypto.createHash('sha256').update(buffer).digest('hex');
-      assert.strictEqual(hash, '6990f13f071aa778316b97872f83b62e40d8c497e050278f34301b7c34c45d79');
+      const pin = fs.readFileSync(`${zipPath}.sha256`, 'utf8').trimEnd();
+      assert.strictEqual(pin, `${hash}  ${path.basename(zipPath)}`);
     });
 
     test('T2-F11-05: Production Code Console Log Sanitization', () => {
