@@ -117,6 +117,33 @@ async function runSmoke() {
     assert.strictEqual(initialState.watchHidden, false, 'Clean watch video must NOT false-positive from expander prose or feed cards');
     assert.strictEqual(initialState.overlayPresent, false, 'Clean watch video must NOT mount blocking overlay');
 
+    await page.waitForSelector('html.aura-adblock', { timeout: 8000 });
+    const skip = await page.evaluate(() => {
+      const player = document.getElementById('movie_player');
+      const card = document.createElement('div');
+      card.className = 'ytp-video-interstitial-buttoned-centered-layout';
+      const button = document.createElement('button');
+      button.className = 'ytp-skip-ad-button';
+      button.textContent = 'Skip';
+      card.append(button);
+      player.append(card);
+      player.classList.add('ad-showing');
+      const marked = () => getComputedStyle(button).boxShadow.includes('rgb(129, 140, 248)');
+      const before = marked();
+      card.appendChild(document.createElement('span')).className = 'ytp-timed-pie-countdown';
+      const during = marked();
+      const { x, y, width, height } = button.getBoundingClientRect();
+      const usable = button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      button.disabled = true;
+      const disabled = marked();
+      button.disabled = false;
+      player.classList.remove('ad-showing');
+      const after = marked();
+      card.remove();
+      return { before, during, usable, disabled, after };
+    });
+    assert.deepEqual(skip, { before: false, during: true, usable: true, disabled: false, after: false });
+
     // 3. SPA navigate to MAIN-world disclosed video (flexy.data)
     await page.evaluate(() => {
       window.fixtureNavigate('/watch?v=aiWatch0001', { disclosed: true });

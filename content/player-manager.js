@@ -325,6 +325,7 @@
 
   const playerManager = new PlayerManager();
   window.CineGlowPlayer = playerManager;
+  window.CineGlowAdBlock?.attachPlayer?.();
 
   const handleStorageChange = (changes, area) => {
     if (area === 'managed' && changes.KillSwitch?.newValue === true) {

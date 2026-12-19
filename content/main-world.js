@@ -5,12 +5,9 @@
 
   let isKilled = false;
   let adBlockEnabled = false;
-  let mainWorldAdInterval = null;
   let adMutationObserver = null;
   let bootstrapObserver = null;
   let observedPlayer = null;
-  let isSkippingMainWorld = false;
-  let lastMainWorldSkipClickTime = 0;
   let theaterTimer = null;
   let navAutoStartUntil = 0;
   let userPausedCurrentNav = false;
@@ -181,6 +178,8 @@
 
     function prunePlayerAds(data, visited = new WeakSet()) {
       if (isKilled || !adBlockEnabled || !data || typeof data !== 'object') return data;
+      // Keep the watch player's ad timeline aligned with the media stream.
+      if (window.location.pathname === '/watch' && data.streamingData) return data;
       if (visited.has(data)) return data;
       visited.add(data);
       try {
@@ -433,65 +432,15 @@
     );
   }
 
-  // --- Phase 6: Zero-Latency Main-World Ad Skipping ---
-  function skipMainWorldAd() {
-    if (isKilled || !adBlockEnabled || isSkippingMainWorld) return;
-    isSkippingMainWorld = true;
-
-    try {
-      const player = getPlayerElement();
-      if (player) attachPlayerObserver(player);
-
-      try {
-        const watermarks = (player || document).querySelectorAll(
-          '.iv-branding, .branding-img-container, .branding-context-container, .ytp-featured-watermark, [class*="branding-img"], [class*="branding-context"]'
-        );
-        watermarks.forEach((w) => { try { w.remove(); } catch (_) {} });
-      } catch (_) {}
-
-      if (isAdActive(player)) {
-        if (player && typeof player.skipAd === 'function') {
-          try { player.skipAd(); } catch (_) {}
-          if (!isAdActive(player)) {
-            if (!userPausedCurrentNav && !document.hidden) {
-              resumePlaybackIfStalled(true);
-            }
-            return;
-          }
-        }
-
-        if (player) {
-          const now = Date.now();
-          if (now - lastMainWorldSkipClickTime > 150) {
-            const btn = player.querySelector?.(MAIN_SKIP_BUTTON_SELECTOR);
-            if (btn) {
-              lastMainWorldSkipClickTime = now;
-              try {
-                if (btn.tagName !== 'BUTTON') {
-                  const childBtn = btn.querySelector?.('button, [role="button"]');
-                  if (childBtn) childBtn.click();
-                }
-                btn.click();
-              } catch (_) {}
-            }
-          }
-        }
-
-        try {
-          const overlays = document.querySelectorAll(
-            '.ytp-ad-player-overlay-instream-info, .ytp-ad-message-container, ' +
-            '.ytp-ad-overlay-container, .ytp-ad-survey'
-          );
-          overlays.forEach((el) => {
-            el.style.display = 'none';
-            try { el.remove(); } catch (_) {}
-          });
-        } catch (_) {}
-      }
-    } catch (_) {
-    } finally {
-      isSkippingMainWorld = false;
-    }
+  // Branding cleanup must leave native ad controls intact.
+  function refreshBranding() {
+    if (isKilled || !adBlockEnabled || document.hidden) return;
+    const player = getPlayerElement();
+    if (!player) return;
+    attachPlayerObserver(player);
+    player.querySelectorAll(
+      '.iv-branding, .branding-img-container, .branding-context-container, .ytp-featured-watermark, [class*="branding-img"], [class*="branding-context"]'
+    ).forEach(el => el.remove());
   }
 
   function attachPlayerObserver(player = getPlayerElement()) {
@@ -501,9 +450,7 @@
       bootstrapObserver = null;
     }
     if (!adMutationObserver && typeof MutationObserver !== 'undefined') {
-      adMutationObserver = new MutationObserver(() => {
-        skipMainWorldAd();
-      });
+      adMutationObserver = new MutationObserver(refreshBranding);
     }
     if (adMutationObserver) {
       adMutationObserver.disconnect();
@@ -529,28 +476,12 @@
       const p = getPlayerElement();
       if (p) {
         attachPlayerObserver(p);
-        skipMainWorldAd();
+        refreshBranding();
       }
     });
     const root = document.body || document.documentElement;
     if (root) {
       bootstrapObserver.observe(root, { childList: true, subtree: true });
-    }
-  }
-
-  function syncAdLoop() {
-    if (isKilled || !adBlockEnabled || document.hidden) {
-      if (mainWorldAdInterval) {
-        clearInterval(mainWorldAdInterval);
-        mainWorldAdInterval = null;
-      }
-      return;
-    }
-    if (!mainWorldAdInterval) {
-      mainWorldAdInterval = setInterval(skipMainWorldAd, 100);
-      if (mainWorldAdInterval && typeof mainWorldAdInterval.unref === 'function') {
-        mainWorldAdInterval.unref();
-      }
     }
   }
 
@@ -596,11 +527,6 @@
     if (e.target?.closest?.('.ytp-size-button')) {
       scheduleTheaterSync();
     }
-  }
-
-  function handleVisibilityChange() {
-    syncAdLoop();
-    if (!document.hidden) skipMainWorldAd();
   }
 
   function clearNavRecoveryTimers() {
@@ -971,7 +897,7 @@
       navAutoStartUntil = Date.now() + 8000;
     }
     startBootstrapObserver();
-    skipMainWorldAd();
+    refreshBranding();
     syncTheaterState();
     scheduleNavRecovery();
     inspectAndEmitAiDisclosure();
@@ -1032,6 +958,7 @@
   function handleUserPauseKeydown(e) {
     if (isKilled || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target?.matches?.('input, textarea, [contenteditable]') || e.target?.closest?.('ytd-searchbox, ytd-commentbox, yt-searchbox')) return;
+    if (e.target?.closest?.(MAIN_SKIP_BUTTON_SELECTOR)) return;
     if (e.key === ' ' || e.key === 'k' || e.key === 'K' || e.key === 'MediaPlayPause') {
       const player = getPlayerElement();
       const video = (player && (player.querySelector('video.html5-main-video') || player.querySelector('video'))) || document.querySelector('video.html5-main-video') || document.querySelector('video');
@@ -1093,14 +1020,13 @@
     navAutoStartUntil = Date.now() + 8000;
   }
 
-  syncAdLoop();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', startBootstrapObserver, { once: true });
   } else {
     startBootstrapObserver();
   }
 
-  document.addEventListener('visibilitychange', handleVisibilityChange, { passive: true });
+  document.addEventListener('visibilitychange', refreshBranding, { passive: true });
   document.addEventListener('yt-navigate-start', handleNavigateStart, { passive: true });
   document.addEventListener('yt-navigate-finish', handleNavigateFinish, { passive: true });
   document.addEventListener('yt-page-data-updated', handlePageDataUpdated, { passive: true });
@@ -1122,10 +1048,12 @@
   }
 
   function handleForceSkipMessage(event) {
-    if (isKilled || !isTrustedSameWindowMessage(event)) return;
-    if (event.data?.type === 'CINEGLOW_FORCE_SKIP_AD') {
-      skipMainWorldAd();
-    }
+    if (isKilled || !adBlockEnabled || document.hidden || !isTrustedSameWindowMessage(event) ||
+        event.data?.type !== 'CINEGLOW_FORCE_SKIP_AD') return;
+    const player = getPlayerElement();
+    if (!isAdActive(player) || typeof player.skipAd !== 'function') return;
+    try { player.skipAd(); } catch (_) {}
+    if (!isAdActive(player) && !userPausedCurrentNav) resumePlaybackIfStalled(true);
   }
 
   function handleAdBlockStateMessage(event) {
@@ -1136,9 +1064,8 @@
       adBlockEnabled = enabled;
       if (!enabled) return removeAdHooks();
       installAdHooks();
-      syncAdLoop();
       startBootstrapObserver();
-      skipMainWorldAd();
+      refreshBranding();
     }
   }
 
@@ -1278,10 +1205,6 @@
     }
     configTimers.forEach((id) => clearTimeout(id));
     configTimers = [];
-    if (mainWorldAdInterval) {
-      clearInterval(mainWorldAdInterval);
-      mainWorldAdInterval = null;
-    }
     if (bootstrapObserver) {
       bootstrapObserver.disconnect();
       bootstrapObserver = null;
@@ -1302,7 +1225,7 @@
     window.removeEventListener('message', handleAdBlockStateMessage);
     window.removeEventListener('message', handlePreferredSpeedMessage);
     window.removeEventListener('message', handleKillSwitchMessage);
-    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    document.removeEventListener('visibilitychange', refreshBranding);
     document.removeEventListener('yt-navigate-start', handleNavigateStart);
     document.removeEventListener('yt-navigate-finish', handleNavigateFinish);
     document.removeEventListener('yt-page-data-updated', handlePageDataUpdated);

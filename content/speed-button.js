@@ -90,12 +90,40 @@
     return false;
   }
 
+  let adSpeedIntent = null;
+  function trackAdSpeedInput(e) {
+    const video = getMainVideo();
+    if (!e.isTrusted || !video || video.hasAttribute('data-cineglow-sponsor-ff')) return;
+    const step = e.type === 'click' ? 0 : (e.key === '>' || e.key === '.' ? 1 : -1);
+    const boosted = window.CineGlowAdBlock?.isPrerollBoost?.(video);
+    adSpeedIntent = { video, src: video.currentSrc, rate: video.playbackRate, step, boosted, at: Date.now() };
+  }
+
+  function confirmAdSpeed(video) {
+    const intent = adSpeedIntent;
+    adSpeedIntent = null;
+    const rate = video.playbackRate;
+    if (window.CineGlowAdBlock?.isPrerollBoost?.(video)) return;
+    if (!checkAdActive() || video !== getMainVideo() || video.currentSrc !== intent.src ||
+        Date.now() - intent.at >= 600 || video.readyState < 2 || isApplyingSpeed ||
+        video.hasAttribute('data-cineglow-sponsor-ff') || !(rate >= 0.1 && rate <= 10)) return;
+    if (rate === 2 && (isPointerDownOnVideo ||
+        document.querySelector('.ytp-speedmaster-overlay')?.getClientRects().length)) return;
+    // A key YouTube ignored can be followed by an automatic return from 16x to 1x.
+    const from = intent.boosted || intent.rate > 15 ? 1 : intent.rate;
+    if (rate === intent.rate || (intent.step && (rate - from) * intent.step <= 0)) return;
+    clearEnforcementTimers();
+    setPlaybackSpeed(rate);
+  }
+
   window.addEventListener('keydown', (e) => {
     if (isKilled || !isContextValid()) return;
     if (e.key === '<' || e.key === '>' || (e.shiftKey && (e.key === ',' || e.key === '.'))) {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.target?.closest?.('input, textarea, [contenteditable]')) return;
+      if (checkAdActive()) return trackAdSpeedInput(e);
       lastSpeedKeypressTime = Date.now();
     }
-  }, { passive: true, signal });
+  }, { capture: true, passive: true, signal });
 
   window.addEventListener('pointerdown', (e) => {
     if (e?.button !== undefined && e.button !== 0) return;
@@ -120,6 +148,13 @@
   window.addEventListener('contextmenu', clearPointerDown, { passive: true, signal });
 
   document.addEventListener('click', (e) => {
+    if (isAdActive()) {
+      if (e.target?.closest?.('.ytp-menuitem')?.closest('.ytp-panel-speed') ||
+          e.target?.closest?.('.ytp-variable-speed-panel-preset-button, .ytp-variable-speed-panel-increment-button')) {
+        trackAdSpeedInput(e);
+      }
+      return;
+    }
     if (e.target?.closest?.('.ytp-settings-menu, .ytp-panel-speed, .ytp-settings-button, .ytp-menuitem')) {
       lastNativeSettingsClickTime = Date.now();
       clearEnforcementTimers();
@@ -275,7 +310,7 @@
 
   function scheduleSpeedEnforcement(video, delay = 150) {
     if (isKilled || window.CineGlowKilled) return;
-    if (!checkContextOrTeardown()) return;
+    if (!checkContextOrTeardown() || checkAdActive()) return;
 
     if ((Date.now() - lastNativeSettingsClickTime) < 1200 || isNativeSpeedMenuOpen()) {
       return;
@@ -312,7 +347,7 @@
     clearEnforcementTimers();
     enforcementTimer = setTimeout(() => {
       enforcementTimer = null;
-      if (isKilled || window.CineGlowKilled || !checkContextOrTeardown()) return;
+      if (isKilled || window.CineGlowKilled || !checkContextOrTeardown() || checkAdActive()) return;
       if ((Date.now() - lastNativeSettingsClickTime) < 1200 || isNativeSpeedMenuOpen()) return;
       if (v.playbackRate !== preferredSpeed && v.playbackRate <= 15) {
         enforcePlaybackSpeed(v);
@@ -867,6 +902,7 @@
 
   const onDocumentNavigation = () => {
     if (isKilled || !checkContextOrTeardown()) return;
+    adSpeedIntent = null;
     lastNavigatedTime = Date.now();
     enforcedForVideoId = null;
     const video = getMainVideo();
@@ -882,6 +918,10 @@
     if (!target) return;
     const tag = (target.tagName || target.nodeName || '').toUpperCase();
     if (tag !== 'VIDEO') return;
+    if (target === adSpeedIntent?.video) {
+      if (e.type === 'ratechange') confirmAdSpeed(target);
+      else if (e.type === 'loadedmetadata') adSpeedIntent = null;
+    }
     if (target.playbackRate > 15) {
       lastAdEndTime = Date.now();
       return;
@@ -900,6 +940,9 @@
   };
 
   document.addEventListener('ratechange', onCaptureMediaEvent, { capture: true, signal });
+  document.addEventListener('emptied', e => {
+    if (e.target === adSpeedIntent?.video) adSpeedIntent = null;
+  }, { capture: true, signal });
   document.addEventListener('loadedmetadata', onCaptureMediaEvent, { capture: true, signal });
   document.addEventListener('canplay', onCaptureMediaEvent, { capture: true, signal });
   document.addEventListener('play', onCaptureMediaEvent, { capture: true, signal });
@@ -970,6 +1013,7 @@
       if (state.isAdShowing) {
         lastAdEndTime = Date.now();
       } else if (lastWasAdShowing) {
+        adSpeedIntent = null;
         lastAdEndTime = Date.now();
         if (state.video && preferredSpeed !== 1.0) {
           scheduleSpeedEnforcement(state.video);

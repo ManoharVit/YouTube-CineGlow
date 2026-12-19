@@ -17,6 +17,7 @@
   let popupBootstrapObserver = null;
   let observedPopupContainer = null;
   let adPlayback = null;
+  let playerReady = false;
 
   function safeSendMessage(msg) {
     try {
@@ -79,6 +80,8 @@
   function syncAdSettings() {
     if (isKilled || window.CineGlowKilled) return;
     settings.adblockEnabled = Boolean(settingsLoaded && userEnabled && !isAdBlockPolicyDisabled);
+    // Only mute confirmed ads until the normal idle-time player setup.
+    if (!playerReady) return checkAdState();
     applyAdBlockClass();
     syncAdBlockStateToMainWorld();
     if (settings.adblockEnabled) setupPopupObserver();
@@ -202,14 +205,108 @@
     '.ytp-skip-ad-button',
     '.ytp-ad-skip-button-slot button',
     '[id^="skip-button:"] button',
-    'button.ytp-ad-skip-button-modern',
-    '.ytp-ad-skip-button-container button',
-    '.ytp-ad-overlay-close-button'
+    '.ytp-ad-skip-button-container button'
   ].join(', ');
+
+  const PREROLL_BUDGET_MS = 20000;
+  const boostedSources = new Set();
+  let playedWatchId = null, remainingBoostMs = PREROLL_BUDGET_MS;
+  const watchId = () => new URLSearchParams(window.location.search).get('v');
+  const resetWatch = () => {
+    restoreFallbackState();
+    playedWatchId = null;
+    boostedSources.clear();
+    remainingBoostMs = PREROLL_BUDGET_MS;
+  };
+  function onPlaying({ target }) {
+    if (window.location.pathname !== '/watch') return;
+    const player = getPlayerElement();
+    if (!isAdActive(player) && target === player?.querySelector('video.html5-main-video')) {
+      playedWatchId = watchId();
+    }
+  }
 
   function currentAdVideo(player) {
     if (!isAdActive(player) || player !== getPlayerElement()) return null;
     return player.querySelector('video.html5-main-video') || player.querySelector('video');
+  }
+
+  const PREROLL_RATE = 4;
+
+  function skipReady(player) {
+    return Array.from(player.querySelectorAll(SKIP_BUTTON_SELECTOR)).some(button => {
+      if (button.disabled || button.getAttribute('aria-disabled') === 'true') return false;
+      const { x, y, width, height } = button.getBoundingClientRect();
+      if (!width || !height) return false;
+      const style = getComputedStyle(button);
+      return style.visibility === 'visible' && Number(style.opacity) > 0 &&
+        button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    });
+  }
+
+  function watchSkip(state) {
+    const { player, video, media, rate } = state;
+    const { signal } = media;
+    const id = rate === null ? watchId() : null;
+    let requested = false, since = null, timer = null, changed = false;
+    let boostStart = 0;
+    const stop = () => {
+      since = null;
+      if (timer === null) return;
+      clearTimeout(timer);
+      timer = null;
+      remainingBoostMs = Math.max(0, remainingBoostMs - (performance.now() - boostStart));
+      state.boosting = false;
+      if (video.playbackRate === PREROLL_RATE && !video.hasAttribute('data-cineglow-sponsor-ff')) {
+        try { video.playbackRate = 1; } catch (_) {}
+      }
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    document.addEventListener('visibilitychange', stop, { signal });
+    for (const type of ['pause', 'ended', 'emptied']) video.addEventListener(type, stop, { signal });
+    video.addEventListener('loadedmetadata', () => { stop(); requested = false; }, { signal });
+    video.addEventListener('ratechange', () => {
+      if (state.boosting && video.playbackRate === PREROLL_RATE) return;
+      if (video.playbackRate !== 1) changed = true;
+      stop();
+    }, { signal });
+
+    video.addEventListener('timeupdate', () => {
+      const source = video.currentSrc;
+      const eligible = id && !changed && source && remainingBoostMs > 0 &&
+        boostedSources.size < 2 && !boostedSources.has(source);
+      if (requested && !eligible) return;
+      if (document.hidden || video.paused || video.ended || video.readyState < 2 ||
+          video.hasAttribute('data-cineglow-sponsor-ff') || currentAdVideo(player) !== video ||
+          !skipReady(player)) {
+        since = null;
+        return;
+      }
+      if (!requested) {
+        requested = true;
+        window.postMessage({ type: 'CINEGLOW_FORCE_SKIP_AD' }, window.location.origin);
+      }
+      if (!eligible || watchId() !== id || video.playbackRate !== 1) return;
+      since ??= performance.now();
+      if (performance.now() - since < 1000 || video.currentTime < 6 ||
+          !Number.isFinite(video.duration) || video.duration - video.currentTime < 3) return;
+      boostedSources.add(source);
+      try {
+        video.playbackRate = PREROLL_RATE;
+        state.boosting = true;
+        boostStart = performance.now();
+        timer = setTimeout(stop, remainingBoostMs);
+      } catch (_) {}
+    }, { signal });
+  }
+
+  function onAdSource({ target }) {
+    if (target?.tagName !== 'VIDEO' || !settings.adblockEnabled ||
+        isKilled || window.CineGlowKilled || target.hasAttribute('data-cineglow-sponsor-ff')) return;
+    const player = getPlayerElement();
+    if (currentAdVideo(player) !== target) return;
+    if (adPlayback?.video === target && adPlayback.player === player) muteAd(target);
+    else fallbackSkipAd();
   }
 
   function fallbackSkipAd() {
@@ -220,23 +317,15 @@
       return;
     }
 
-    try {
-      window.postMessage({ type: 'CINEGLOW_FORCE_SKIP_AD' }, window.location.origin);
-    } catch (_) {}
-
-    const btn = player?.querySelector?.(SKIP_BUTTON_SELECTOR);
-    if (btn) {
-      try {
-        (btn.tagName !== 'BUTTON' ? btn.querySelector('button, [role="button"]') || btn : btn).click();
-      } catch (_) {}
-    }
-
-    // A synchronous skip may already have ended the ad.
     const video = currentAdVideo(player);
     if (adPlayback && (video !== adPlayback.video || player !== adPlayback.player)) {
       restoreFallbackState();
     }
-    if (!video || adPlayback || video.hasAttribute('data-cineglow-sponsor-ff')) return;
+    if (!video || video.hasAttribute('data-cineglow-sponsor-ff')) return;
+    if (adPlayback) {
+      if (playerReady && !adPlayback.started) startAdControls(adPlayback);
+      return;
+    }
 
     const observer = new MutationObserver(() => {
       if (!isAdActive(player) || !player.contains(video) || player !== getPlayerElement()) {
@@ -245,7 +334,10 @@
     });
     const media = new AbortController();
     const { signal } = media;
-    adPlayback = { player, video, observer, media, muted: video.muted, rate: video.playbackRate };
+    // Watch prerolls can finish at 16x before YouTube makes the content available.
+    const accelerate = window.location.pathname !== '/watch' || (playedWatchId && playedWatchId === watchId());
+    const rate = accelerate ? video.playbackRate : null;
+    adPlayback = { player, video, observer, media, muted: video.muted, rate };
     observer.observe(player, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
     // YouTube can replace the source without ending the ad break.
     const onSourcePlaying = () => {
@@ -253,7 +345,8 @@
           currentAdVideo(player) !== video || video.hasAttribute('data-cineglow-sponsor-ff')) {
         return restoreFallbackState();
       }
-      applyAdPlayback(video);
+      muteAd(video);
+      if (adPlayback.started) applyAdRate(video);
     };
     video.addEventListener('loadedmetadata', () => {
       video.addEventListener('playing', onSourcePlaying, { once: true, signal });
@@ -261,15 +354,27 @@
     video.addEventListener('volumechange', () => {
       if (!video.muted) video.removeAttribute('data-cineglow-ad-muted');
     }, { signal });
-    applyAdPlayback(video);
+    muteAd(video);
+    if (playerReady) startAdControls(adPlayback);
   }
 
-  function applyAdPlayback(video) {
+  function startAdControls(state) {
+    state.started = true;
+    watchSkip(state);
+    applyAdRate(state.video);
+  }
+
+  function muteAd(video) {
     if (!video.muted) {
       video.muted = true;
       if (!adPlayback.muted) video.setAttribute('data-cineglow-ad-muted', 'true');
     }
-    try { video.playbackRate = 16; } catch (_) {}
+  }
+
+  function applyAdRate(video) {
+    if (adPlayback.rate !== null) {
+      try { video.playbackRate = 16; } catch (_) {}
+    }
   }
 
   function restoreFallbackState() {
@@ -281,7 +386,7 @@
     video.removeAttribute('data-cineglow-ad-muted');
     if (video.hasAttribute('data-cineglow-sponsor-ff')) return;
     if (!muted && video.muted) video.muted = false;
-    if (video.playbackRate === 16) {
+    if (rate !== null && video.playbackRate === 16) {
       try { video.playbackRate = rate ?? 1; } catch (_) {}
     }
   }
@@ -342,9 +447,20 @@
     }, 300);
     if (typeof navFinishTimer?.unref === 'function') navFinishTimer.unref();
   };
-  window.CineGlowPlayer?.addEventListener('state-change', onPlayerStateChange);
-  document.addEventListener('yt-page-data-updated', checkAdState, { passive: true });
-  document.addEventListener('yt-navigate-finish', onNavigateFinish, { passive: true });
+  document.addEventListener('playing', onPlaying, true);
+  document.addEventListener('yt-navigate-start', resetWatch);
+  document.addEventListener('loadstart', onAdSource, true);
+  document.addEventListener('loadedmetadata', onAdSource, true);
+
+  function attachPlayer() {
+    if (playerReady || isKilled || window.CineGlowKilled) return;
+    playerReady = true;
+    if (window.CineGlowPlayer?.isPlaying) onPlaying({ target: window.CineGlowPlayer.video });
+    window.CineGlowPlayer?.addEventListener('state-change', onPlayerStateChange);
+    document.addEventListener('yt-page-data-updated', checkAdState, { passive: true });
+    document.addEventListener('yt-navigate-finish', onNavigateFinish, { passive: true });
+    if (settingsLoaded) syncAdSettings();
+  }
 
   function teardownKillSwitch() {
     if (isKilled) return;
@@ -355,6 +471,10 @@
     navFinishTimer = null;
 
     chrome.storage?.onChanged?.removeListener(handleStorageChange);
+    document.removeEventListener('loadstart', onAdSource, true);
+    document.removeEventListener('loadedmetadata', onAdSource, true);
+    document.removeEventListener('playing', onPlaying, true);
+    document.removeEventListener('yt-navigate-start', resetWatch);
     window.CineGlowPlayer?.removeEventListener?.('state-change', onPlayerStateChange);
     document.removeEventListener('yt-page-data-updated', checkAdState);
     document.removeEventListener('yt-navigate-finish', onNavigateFinish);
@@ -388,7 +508,9 @@
 
   window.CineGlowAdBlock = {
     settings,
+    attachPlayer,
     isAdBlockPolicyDisabled: () => isAdBlockPolicyDisabled,
+    isPrerollBoost: video => adPlayback?.video === video && adPlayback?.boosting && video.playbackRate === PREROLL_RATE,
     isAdActive,
     skipVideoAds: fallbackSkipAd,
     checkAdState,
@@ -399,5 +521,6 @@
     teardownKillSwitch
   };
 
+  if (window.CineGlowPlayer || document.readyState !== 'loading') attachPlayer();
   loadSettings();
 })();

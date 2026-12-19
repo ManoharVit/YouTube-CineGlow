@@ -440,14 +440,7 @@ html.aura-adblock :is(
   #masthead-ad,
   #player-ads,
   .ytp-suggested-action-badge,
-  .ytp-ad-overlay-container,
-  .ytp-ad-message-container,
   .ytp-ad-survey,
-  .ytp-ad-player-overlay-instream-info,
-  .ad-showing .ytp-ad-player-overlay-instream-info,
-  .ad-showing .ytp-ad-text,
-  .ad-showing .ytp-ad-preview-text,
-  .ad-showing .ytp-ad-message-container,
   .ad-showing .ytp-ad-survey,
   .ad-showing .ytp-ad-image-overlay,
   .ad-showing ytd-action-companion-ad-renderer,
@@ -458,6 +451,13 @@ html.aura-adblock :is(
   height: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
+}
+
+/* Highlight YouTube's own Skip button during a timed ad interstitial. */
+html.aura-adblock #movie_player.ad-showing
+  .ytp-video-interstitial-buttoned-centered-layout:has(.ytp-timed-pie-countdown)
+  > button.ytp-skip-ad-button:enabled:not([aria-disabled="true"]):not(:focus-visible) {
+  box-shadow: inset 0 0 0 2px #818cf8;
 }
 
 html.aura-adblock tp-yt-paper-dialog:has(ytd-enforcement-message-view-model),

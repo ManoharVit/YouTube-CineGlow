@@ -55,6 +55,7 @@ describe('Speed Button & Playback Speed Persistence Across Navigation', () => {
   });
 
   afterEach(() => {
+    globalThis.window?.CineGlowAdBlock?.teardownKillSwitch();
     if (globalThis.window?.CineGlowSpeedTeardown) {
       globalThis.window.CineGlowSpeedTeardown();
     }
@@ -486,6 +487,98 @@ describe('Speed Button & Playback Speed Persistence Across Navigation', () => {
 
     const valDisplay = menu.querySelector('.cineglow-speed-current-val');
     assert.strictEqual(valDisplay.textContent, '1.75×', 'Current speed readout must display 1.75×');
+  });
+
+  function setAd(active) {
+    player.classList.toggle('ad-showing', active);
+    const state = window.CineGlowPlayer;
+    state.isAdShowing = active;
+    state.dispatchEvent(new CustomEvent('state-change', { detail: state }));
+  }
+
+  function speedKey() {
+    const key = Object.assign(new Event('keydown'), { key: '>' });
+    window.dispatchEvent(Object.defineProperty(key, 'isTrusted', { value: true }));
+  }
+
+  test('automatic 4x never becomes a preference and an explicit override wins', async () => {
+    loadSpeedButton();
+    window.CineGlowSpeed.setPlaybackSpeed(1.25);
+    await new Promise(setImmediate);
+    setAd(true);
+    video.playbackRate = 1;
+    window.CineGlowAdBlock = { isPrerollBoost: v => v.playbackRate === 4 };
+    try {
+      speedKey();
+      video.playbackRate = 4;
+      video.dispatchEvent(new Event('ratechange'));
+      assert.equal(window.CineGlowSpeed.preferredSpeed, 1.25);
+      speedKey();
+      video.playbackRate = 1.75;
+      video.dispatchEvent(new Event('ratechange'));
+      assert.equal(window.CineGlowSpeed.preferredSpeed, 1.75);
+    } finally {
+      delete window.CineGlowAdBlock;
+    }
+  });
+
+  for (const [input, rate] of [['shortcut', 1.75], ['speed menu', 1.5], ['preset', 1.5], ['2x key', 2]]) {
+    test(`a confirmed ${input} change during an ad survives the return to content`, async () => {
+      new Function(fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8'))();
+      loadSpeedButton();
+      window.CineGlowSpeed.setPlaybackSpeed(1.25);
+      await new Promise(setImmediate);
+      video.muted = false;
+      video.play();
+      setAd(true);
+      assert.deepEqual([video.muted, video.playbackRate], [true, 16]);
+      if (input === '2x key') {
+        const overlay = new MockElement('div', { class: 'ytp-speedmaster-overlay' });
+        overlay.getClientRects = () => [];
+        env.elements.set('.ytp-speedmaster-overlay', overlay);
+        speedKey();
+      } else if (input === 'preset') {
+        const preset = new MockElement('button', { class: 'ytp-variable-speed-panel-preset-button' });
+        preset.dispatchEvent(Object.defineProperty(new Event('click'), 'isTrusted', { value: true }));
+      } else if (input === 'shortcut') speedKey();
+      else {
+        const panel = new MockElement('div', { class: 'ytp-panel-speed' });
+        const choice = new MockElement('div', { class: 'ytp-menuitem' });
+        panel.appendChild(choice);
+        choice.dispatchEvent(Object.defineProperty(new Event('click'), 'isTrusted', { value: true }));
+      }
+      video.playbackRate = rate;
+      video.dispatchEvent(new Event('ratechange'));
+      await new Promise(setImmediate);
+      video.playbackRate = 1;
+      setAd(false);
+      assert.deepEqual([video.muted, video.playbackRate], [false, rate]);
+      assert.equal(window.CineGlowSpeed.preferredSpeed, rate);
+      assert.equal((await chrome.storage.sync.get('preferredSpeed')).preferredSpeed, rate);
+    });
+  }
+
+  test('ignored shortcuts and automatic ad source changes do not overwrite content speed', async () => {
+    loadSpeedButton();
+    window.CineGlowSpeed.setPlaybackSpeed(1.25);
+    await new Promise(setImmediate);
+    setAd(true);
+    video.playbackRate = 16;
+    speedKey();
+    video.playbackRate = 1;
+    video.dispatchEvent(new Event('ratechange'));
+    assert.equal(window.CineGlowSpeed.preferredSpeed, 1.25);
+    speedKey();
+    video.dispatchEvent(new Event('emptied'));
+    video.playbackRate = 1.5;
+    video.dispatchEvent(new Event('ratechange'));
+    video.playbackRate = 1;
+    video.dispatchEvent(new Event('loadedmetadata'));
+    video.play();
+    assert.equal(video.playbackRate, 1);
+    assert.equal(window.CineGlowSpeed.preferredSpeed, 1.25);
+    setAd(false);
+    assert.equal(video.playbackRate, 1.25);
   });
 
   test('post-ad reset guard preserves preferred speed when mid-roll ad concludes at 1.0x', async () => {

@@ -52,6 +52,16 @@
         "*://accounts.youtube.com/*",
         "*://consent.youtube.com/*"
       ],
+      "js": ["content/youtube-ads.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["*://*.youtube.com/*"],
+      "exclude_matches": [
+        "*://studio.youtube.com/*",
+        "*://accounts.youtube.com/*",
+        "*://consent.youtube.com/*"
+      ],
       "js": [
         "shared/defaults.js",
         "content/player-manager.js",
@@ -59,7 +69,6 @@
         "content/content.js",
         "content/lights-out.js",
         "content/ab-loop.js",
-        "content/youtube-ads.js",
         "content/youtube-quality.js",
         "content/stats-overlay.js",
         "content/pip-button.js",

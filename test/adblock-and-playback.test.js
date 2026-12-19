@@ -149,6 +149,124 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.strictEqual(video.muted, false, 'Normal video must not be muted');
   });
 
+  test('ad audio starts once in the isolated world before idle player setup', () => {
+    const { content_scripts } = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
+    const ads = content_scripts.filter(s => s.js?.includes('content/youtube-ads.js'));
+    const manager = content_scripts.find(s => s.js?.includes('content/player-manager.js'));
+    assert.equal(ads.length, 1);
+    assert.equal(ads[0].run_at, 'document_start');
+    assert.equal(ads[0].world ?? 'ISOLATED', 'ISOLATED');
+    assert.equal(manager.run_at, 'document_idle');
+    assert.deepEqual(ads[0].matches, manager.matches);
+    assert.deepEqual(ads[0].exclude_matches, manager.exclude_matches);
+  });
+
+  async function earlyAd() {
+    document.readyState = 'loading';
+    const load = name => new Function(fs.readFileSync(path.join(__dirname, '../content', name), 'utf8'))();
+    load('youtube-ads.js');
+    await new Promise(setImmediate);
+    const player = new MockElement('div', { id: 'movie_player', class: 'ad-showing' });
+    const video = Object.assign(new MockVideoElement(), { muted: false, playbackRate: 1 });
+    player.appendChild(video);
+    env.elements.set('#movie_player', player);
+    return { player, video, load };
+  }
+
+  test('mute before playing, survive a source reset and hand off to the idle manager', async () => {
+    const { player, video, load } = await earlyAd();
+    video.dispatchEvent(new Event('loadstart'));
+    assert.deepEqual([video.muted, video.playbackRate], [true, 1]);
+    assert.equal(document.documentElement.classList.contains('aura-adblock'), false);
+    video.muted = false;
+    video.dispatchEvent(new Event('loadedmetadata'));
+    assert.equal(video.muted, true);
+    video.play();
+    document.readyState = 'complete';
+    env.elements.set('ytd-app', new MockElement('ytd-app'));
+    load('player-manager.js');
+    assert.equal(document.documentElement.classList.contains('aura-adblock'), true);
+    player.classList.remove('ad-showing');
+    window.CineGlowPlayer.checkState();
+    assert.deepEqual([video.muted, video.playbackRate], [false, 1]);
+    window.CineGlowPlayer.teardownKillSwitch();
+  });
+
+  test('wait for policy, then mute an active ad and restore on opt-out before idle', async () => {
+    let resolvePolicy;
+    chrome.storage.managed.get = () => new Promise(resolve => { resolvePolicy = resolve; });
+    const { video } = await earlyAd();
+    video.dispatchEvent(new Event('loadstart'));
+    assert.equal(video.muted, false);
+    resolvePolicy({});
+    await new Promise(setImmediate);
+    assert.equal(video.muted, true);
+    for (const fn of chrome.storage.onChanged._listeners) {
+      fn({ adblockEnabled: { newValue: false } }, 'sync');
+    }
+    video.dispatchEvent(new Event('loadedmetadata'));
+    assert.equal(video.muted, false);
+  });
+
+  test('early mute ignores content, unrelated videos, SponsorBlock and teardown', async () => {
+    const { player, video } = await earlyAd();
+    const other = Object.assign(new MockVideoElement(), { muted: false });
+    other.dispatchEvent(new Event('loadstart'));
+    assert.deepEqual([video.muted, other.muted], [false, false]);
+    player.classList.remove('ad-showing');
+    video.dispatchEvent(new Event('loadedmetadata'));
+    assert.equal(video.muted, false);
+    player.classList.add('ad-showing');
+    video.setAttribute('data-cineglow-sponsor-ff', 'true');
+    video.dispatchEvent(new Event('loadstart'));
+    assert.equal(video.muted, false);
+    video.removeAttribute('data-cineglow-sponsor-ff');
+    video.dispatchEvent(new Event('loadstart'));
+    assert.equal(video.muted, true);
+    window.CineGlowAdBlock.teardownKillSwitch();
+    video.dispatchEvent(new Event('loadedmetadata'));
+    assert.equal(video.muted, false);
+  });
+
+  for (const [area, key, value] of [
+    ['sync', 'adblockEnabled', false], ['managed', 'DisableAdBlock', true],
+    ['managed', 'KillSwitch', true], ['local', 'auraKillSwitchActive', true]
+  ]) {
+    test(`early mute respects ${key}`, async () => {
+      chrome.storage[area]._data[key] = value;
+      const { video } = await earlyAd();
+      video.dispatchEvent(new Event('loadstart'));
+      video.dispatchEvent(new Event('loadedmetadata'));
+      assert.equal(video.muted, false);
+    });
+  }
+
+  test('watch prerolls stay muted at native speed across sources and SPA navigation', async () => {
+    const player = new MockElement('div', { id: 'movie_player' });
+    const video = Object.assign(new MockVideoElement(), { muted: false, playbackRate: 1 });
+    player.appendChild(video);
+    env.elements.set('#movie_player', player);
+    player.classList.add('ad-showing');
+    new Function(fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8'))();
+    await new Promise(setImmediate);
+    const check = window.CineGlowAdBlock.checkAdState;
+    assert.deepEqual([video.muted, video.playbackRate], [true, 1]);
+    video.muted = false;
+    video.dispatchEvent(new Event('loadedmetadata'));
+    assert.equal(video.muted, true, 'second ad must already be muted before playing');
+    video.play();
+    assert.deepEqual([video.muted, video.playbackRate], [true, 1]);
+    player.classList.remove('ad-showing');
+    check();
+    assert.deepEqual([video.muted, video.playbackRate], [false, 1]);
+    video.play();
+    document.dispatchEvent(new Event('yt-navigate-start'));
+    window.location.search = '?v=anotherVideo';
+    player.classList.add('ad-showing');
+    check();
+    assert.deepEqual([video.muted, video.playbackRate], [true, 1]);
+  });
+
   test('fast-forwards and mutes confirmed ads and restores normal playback when ad ends', async () => {
     const player = new MockElement('div', { id: 'movie_player' });
     const video = new MockVideoElement();
@@ -169,7 +287,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
 
     const adBlock = globalThis.window.CineGlowAdBlock;
 
-    // Simulate in-stream ad starting
+    video.play(); // Content must have started before a midroll.
     player.classList.add('ad-showing');
     assert.strictEqual(adBlock.isAdActive(), true);
 
@@ -192,33 +310,196 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.strictEqual(video.playbackRate, 1.25, 'Original playback speed must be restored');
   });
 
-  test('clicks visible skip buttons when ad skip button becomes available', async () => {
-    const player = new MockElement('div', { id: 'movie_player' });
-    player.classList.add('ad-showing');
-    const video = new MockVideoElement();
-    video.duration = 30.0;
+  function prerollTest(name, run) {
+    test(name, async () => {
+      try { await run(await preroll()); }
+      finally { window.dispatchEvent(new Event('cineglow:kill-switch')); }
+    });
+  }
+
+  async function preroll() {
+    const player = new MockElement('div', { id: 'movie_player', class: 'ad-showing' });
+    const video = Object.assign(new MockVideoElement(), {
+      muted: false, paused: false, playbackRate: 1, currentTime: 6, duration: 90, currentSrc: 'blob:first'
+    });
+    const button = new MockElement('button', { class: 'ytp-skip-ad-button' });
     player.appendChild(video);
-
-    const skipBtn = new MockElement('button', { className: 'ytp-ad-skip-button-modern' });
-    let clicked = false;
-    skipBtn.click = () => { clicked = true; };
-    skipBtn.offsetParent = player; // Mock visibility
-
+    player.appendChild(button);
     env.elements.set('#movie_player', player);
-    env.elements.set('video.html5-main-video', video);
-    env.elements.set('video', video);
-    env.elements.set('.ytp-ad-skip-button-modern', skipBtn);
+    document.elementFromPoint = () => button;
+    let now = 0, timeout;
+    const calls = { api: 0, clicks: 0 };
+    player.skipAd = () => { calls.api++; };
+    button.addEventListener('click', () => calls.clicks++);
+    window.postMessage = data => window.dispatchEvent(Object.assign(new Event('message'), {
+      source: window, origin: window.location.origin, data
+    }));
+    const read = file => fs.readFileSync(path.join(__dirname, '../content', file), 'utf8');
+    new Function(read('main-world.js'))();
+    new Function('performance', 'getComputedStyle', 'setTimeout', 'clearTimeout', read('youtube-ads.js'))(
+      { now: () => now }, () => ({ visibility: 'visible', opacity: '1' }),
+      (fn, ms) => (timeout = { fn, due: now + ms }), () => { timeout = null; });
+    await new Promise(setImmediate);
+    const tick = ms => {
+      now += ms;
+      if (timeout && now >= timeout.due) timeout.fn();
+      video.dispatchEvent(new Event('timeupdate'));
+    };
+    return { video, player, button, calls, tick };
+  }
 
-    const code = fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8');
-    const fn = new Function(code);
-    fn();
-    await new Promise(r => setTimeout(r, 10));
-
-    const adBlock = globalThis.window.CineGlowAdBlock;
-    adBlock.skipVideoAds();
-
-    assert.strictEqual(clicked, true, 'Visible skip button must be clicked');
+  prerollTest('one native API request per eligible source, no synthetic clicks', ({ video, button, calls, tick }) => {
+    button.disabled = true;
+    tick(5000);
+    button.disabled = false;
+    document.elementFromPoint = () => null;
+    tick(5000);
+    assert.deepEqual(calls, { api: 0, clicks: 0 });
+    document.elementFromPoint = () => button;
+    for (let i = 0; i < 500; i++) {
+      window.CineGlowAdBlock.checkAdState();
+      tick(0);
+    }
+    assert.deepEqual(calls, { api: 1, clicks: 0 });
+    video.dispatchEvent(new Event('loadedmetadata'));
+    tick(0);
+    assert.deepEqual(calls, { api: 2, clicks: 0 });
+    button.click();
+    assert.equal(calls.clicks, 1);
   });
+
+  prerollTest('preroll waits for Skip and caps 4x at 20 seconds per watch', ({ player, video, tick }) => {
+    delete player.skipAd;
+    tick(0);
+    tick(999);
+    assert.equal(video.playbackRate, 1);
+    tick(1);
+    assert.equal(video.playbackRate, 4);
+    tick(19999);
+    assert.equal(video.playbackRate, 4);
+    tick(1);
+    assert.equal(video.playbackRate, 1);
+    video.currentSrc = 'blob:second';
+    video.dispatchEvent(new Event('loadedmetadata'));
+    tick(0);
+    tick(2000);
+    assert.equal(video.playbackRate, 1);
+  });
+
+  for (const rate of [1, 4]) {
+    prerollTest(`native countdown after ${rate}x leaves Skip and content alone`, ({ player, video, tick, calls }) => {
+      tick(0);
+      if (rate === 4) tick(1000);
+      assert.equal(video.playbackRate, rate);
+      video.currentTime = video.duration;
+      video.pause();
+      assert.equal(video.playbackRate, 1);
+      Object.assign(video, { currentTime: 0, readyState: 0, duration: NaN });
+      video.dispatchEvent(new Event('emptied'));
+      tick(7200);
+      assert.deepEqual([video.paused, video.currentTime, video.muted], [true, 0, true]);
+      assert.deepEqual(calls, { api: 1, clicks: 0 });
+
+      player.classList.remove('ad-showing');
+      window.CineGlowAdBlock.checkAdState();
+      assert.deepEqual([video.muted, video.playbackRate, video.paused], [false, 1, true]);
+    });
+  }
+
+  prerollTest('a second source waits for Skip and uses only the remaining budget', ({ video, tick, calls }) => {
+    tick(0);
+    tick(1000);
+    assert.equal(video.playbackRate, 4);
+    tick(7000);
+    video.paused = true;
+    video.dispatchEvent(new Event('emptied'));
+    tick(7200); // The interstitial consumes no acceleration budget.
+    video.paused = false;
+    video.currentSrc = 'blob:second';
+    video.dispatchEvent(new Event('loadedmetadata'));
+    tick(0);
+    tick(999);
+    assert.equal(video.playbackRate, 1);
+    tick(1);
+    assert.equal(video.playbackRate, 4);
+    tick(12999);
+    assert.equal(video.playbackRate, 4);
+    tick(1);
+    assert.deepEqual([video.playbackRate, video.muted], [1, true]);
+    assert.deepEqual(calls, { api: 2, clicks: 0 });
+  });
+
+  prerollTest('never boost a repeated source or a third source', ({ video, tick }) => {
+    for (const [src, expected] of [['a', 4], ['a', 1], ['b', 4], ['c', 1]]) {
+      video.currentSrc = 'blob:' + src;
+      video.dispatchEvent(new Event('loadedmetadata'));
+      tick(0);
+      tick(1000);
+      assert.equal(video.playbackRate, expected);
+      tick(500);
+      video.dispatchEvent(new Event('emptied'));
+    }
+  });
+
+  prerollTest('navigation starts a full budget even during a boost', ({ video, tick }) => {
+    tick(0);
+    tick(1000);
+    tick(6000);
+    document.dispatchEvent(new Event('yt-navigate-start'));
+    window.location.search = '?v=nextVideo';
+    window.CineGlowAdBlock.checkAdState();
+    tick(0);
+    tick(1000);
+    tick(19999);
+    assert.equal(video.playbackRate, 4);
+    tick(1);
+    assert.equal(video.playbackRate, 1);
+  });
+
+  prerollTest('early, short, live and SponsorBlock playback stay at 1x', ({ video, tick }) => {
+    video.currentTime = 2;
+    tick(0);
+    tick(1100);
+    assert.equal(video.playbackRate, 1);
+    video.currentTime = 6;
+    video.duration = 8;
+    tick(1000);
+    assert.equal(video.playbackRate, 1);
+    video.duration = Infinity;
+    tick(1000);
+    assert.equal(video.playbackRate, 1);
+    video.duration = 90;
+    video.setAttribute('data-cineglow-sponsor-ff', 'true');
+    tick(1000);
+    assert.equal(video.playbackRate, 1);
+  });
+
+  for (const reason of ['pause', 'emptied', 'navigation', 'hidden', 'manual', 'disable', 'end', 'kill']) {
+    prerollTest(`preroll stops on ${reason} without losing manual speed`, ({ player, video, tick }) => {
+      tick(0);
+      tick(1000);
+      assert.equal(video.playbackRate, 4);
+      if (reason === 'manual') {
+        video.playbackRate = 1.75;
+        video.dispatchEvent(new Event('ratechange'));
+      } else if (reason === 'navigation') {
+        document.dispatchEvent(new Event('yt-navigate-start'));
+      } else if (reason === 'hidden') {
+        document.hidden = true;
+        document.dispatchEvent(new Event('visibilitychange'));
+      } else if (reason === 'disable') {
+        chrome.storage.onChanged._listeners.forEach(fn => fn({ adblockEnabled: { newValue: false } }, 'sync'));
+      } else if (reason === 'end') {
+        player.classList.remove('ad-showing');
+        window.CineGlowAdBlock.checkAdState();
+      } else if (reason === 'kill') window.dispatchEvent(new Event('cineglow:kill-switch'));
+      else video.dispatchEvent(new Event(reason));
+      const expected = reason === 'manual' ? 1.75 : 1;
+      assert.equal(video.playbackRate, expected);
+      tick(25000);
+      assert.equal(video.playbackRate, expected);
+    });
+  }
 
   test('dismissEnforcementModal removes anti-adblock modal and calls playVideo', async () => {
     let playVideoCalled = false;
@@ -374,8 +655,9 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       const state = () => [video.muted, video.playbackRate, video.hasAttribute('data-cineglow-ad-muted')];
       player.appendChild(video);
       env.elements.set('#movie_player', player);
-      player.classList.add('ad-showing');
       new Function(fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8'))();
+      video.play();
+      player.classList.add('ad-showing');
       await new Promise(setImmediate);
       assert.deepEqual(state(), [true, 16, !muted]);
 
@@ -479,7 +761,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
 
     const adBlock = globalThis.window.CineGlowAdBlock;
 
-    // Ad starts and fast-forwards/mutes playback
+    video.play();
     player.classList.add('ad-showing');
     adBlock.skipVideoAds();
     assert.strictEqual(video.muted, true, 'Video must be muted during ad');
@@ -517,7 +799,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
 
     const adBlock = globalThis.window.CineGlowAdBlock;
 
-    // Ad starts
+    video.play();
     player.classList.add('ad-showing');
     adBlock.skipVideoAds();
     assert.strictEqual(video.muted, true);
@@ -579,12 +861,13 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.ok(mainWorldCode.includes('adSlots'), 'main-world.js must neutralize adSlots');
   });
 
-  test('main-world.js neutralizes ad_break and provides continuous unproxied skipAd execution', () => {
+  test('main-world keeps the native API without a Skip polling interval', () => {
     const mainWorldCode = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
     assert.ok(mainWorldCode.includes('/youtubei/v1/player/ad_break'), 'main-world.js must intercept ad_break endpoint');
     assert.ok(mainWorldCode.includes('player.skipAd()'), 'main-world.js must invoke unproxied player.skipAd');
     assert.ok(mainWorldCode.includes('CINEGLOW_FORCE_SKIP_AD'), 'main-world.js must listen for force skip messages');
-    assert.ok(mainWorldCode.includes('mainWorldAdInterval'), 'main-world.js must run active interval loop');
+    assert.ok(!mainWorldCode.includes('mainWorldAdInterval'));
+    assert.ok(!mainWorldCode.includes('.ytp-ad-overlay-container'));
   });
 
   test('main-world.js eliminates Object.prototype pollution and binds evasion flags to window/yt (CG-FIND-05)', () => {
@@ -681,6 +964,10 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       await new Promise(setImmediate);
       assert.equal(JSON.parse, parse);
       assert.deepEqual(window.ytInitialPlayerResponse.adPlacements, [1, 2, 3]);
+      assert.equal(video.playbackRate, 1.25);
+      player.classList.remove('ad-showing');
+      video.play();
+      player.classList.add('ad-showing');
       for (let i = 0; i < 2; i++) {
         toggle(true);
         window.CineGlowAdBlock.checkAdState();
@@ -738,6 +1025,32 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       window.dispatchEvent(new Event('cineglow:kill-switch'));
     }
   });
+
+  for (const timing of ['before', 'after']) {
+    test(`preserve watch stream metadata assigned ${timing} ad hooks activate`, () => {
+      const json = { parse: JSON.parse };
+      const code = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
+      new Function('JSON', 'Function', code)(json, { prototype: { toString: Function.prototype.toString } });
+      const response = {
+        streamingData: { formats: [] }, videoDetails: { videoId: 'videoTest123' },
+        adPlacements: [1], adSlots: [2], playerAds: [3], adBreakHeartbeatParams: { a: 1 }
+      };
+      const payload = JSON.stringify({ playerResponse: response, adPlacements: [4] });
+      try {
+        if (timing === 'before') window.ytInitialPlayerResponse = structuredClone(response);
+        window.dispatchEvent(Object.assign(new Event('message'), {
+          source: window, data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled: true }
+        }));
+        if (timing === 'after') window.ytInitialPlayerResponse = structuredClone(response);
+        assert.deepEqual(window.ytInitialPlayerResponse, response);
+        const parsed = json.parse(payload);
+        assert.deepEqual(parsed.playerResponse, response);
+        assert.deepEqual(parsed.adPlacements, []);
+      } finally {
+        window.dispatchEvent(new Event('cineglow:kill-switch'));
+      }
+    });
+  }
 
   test('FP-1.2: JSON.parse hook checks adBlockEnabled and preserves payloads when adblock is disabled', async () => {
     const mainWorldCode = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
@@ -1043,6 +1356,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     new Function(code)();
     await new Promise(r => setTimeout(r, 10));
 
+    video.play();
     player.classList.add('ad-showing');
     window.CineGlowAdBlock.checkAdState();
     video.setAttribute('data-cineglow-sponsor-ff', 'true');
@@ -1062,6 +1376,9 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.strictEqual(mainWorldCode.includes('.ytp-ad-player-overlay-layout'), false, 'main-world.js must not delete .ytp-ad-player-overlay-layout');
     assert.strictEqual(cssCode.includes('.ytp-ad-player-overlay,'), false, 'content.css must not hide .ytp-ad-player-overlay');
     assert.strictEqual(cssCode.includes('.ytp-ad-player-overlay-layout,'), false, 'content.css must not hide .ytp-ad-player-overlay-layout');
+    for (const selector of ['.ytp-ad-preview-text', '.ytp-ad-message-container', '.ytp-ad-overlay-container']) {
+      assert.equal(cssCode.includes(selector), false);
+    }
 
     let upstreamCalls = 0;
     const origFetch = env.window.fetch;
