@@ -6,7 +6,11 @@
 **Updated:** November 28, 2026  
 **Licence:** MIT
 
-The same guide is available as [HTML](DOCUMENTATION.html) and [PDF](YouTube_CineGlow_Pro_Documentation.pdf). [README.md](README.md) covers installation and everyday use.
+The same guide is available as [HTML](docs/DOCUMENTATION.html) and [PDF](docs/YouTube_CineGlow_Pro_Documentation.pdf). [README.md](README.md) covers installation and everyday use.
+
+[Release packages](releases/) · [Changelog](docs/CHANGELOG.md) · [Store listing](docs/CHROMEWEBSTORE.md) · [Package summary](docs/PACKAGE_SUMMARY.md)
+
+[Test infrastructure](docs/TEST_INFRA.md) · [Test readiness](docs/TEST_READY.md)
 
 ## 1. Overview
 

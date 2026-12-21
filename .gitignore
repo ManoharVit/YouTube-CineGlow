@@ -15,3 +15,5 @@ edit_notes.md
 node_modules/
 test-results/
 tools/.narration_cache/
+/_metadata/
+/CineGlow-Stability-Audit.md

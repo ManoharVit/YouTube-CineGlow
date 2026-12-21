@@ -9,7 +9,7 @@ const path = require('node:path');
 const REPO_ROOT = path.resolve(__dirname, '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'manifest.json'), 'utf8'));
 const ZIP_NAME = `YouTube-CineGlow-v${manifest.version}.zip`;
-const ZIP_PATH = path.join(REPO_ROOT, ZIP_NAME);
+const ZIP_PATH = path.join(REPO_ROOT, 'releases', ZIP_NAME);
 
 const MAX_CODE_BYTES = 750 * 1024; // 750 KB unpacked JS + CSS + HTML + JSON budget
 const MAX_ZIP_BYTES = 512 * 1024;  // 512 KB release zip budget

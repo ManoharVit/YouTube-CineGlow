@@ -1951,7 +1951,7 @@ describe('Tier 2: Boundary & Corner Cases (70 Tests)', () => {
     });
 
     test('T2-F11-04: release ZIP matches its pinned SHA-256', () => {
-      const zipPath = path.join(REPO_ROOT, `YouTube-CineGlow-v${manifest.version}.zip`);
+      const zipPath = path.join(REPO_ROOT, 'releases', `YouTube-CineGlow-v${manifest.version}.zip`);
       const buffer = fs.readFileSync(zipPath);
       const hash = crypto.createHash('sha256').update(buffer).digest('hex');
       const pin = fs.readFileSync(`${zipPath}.sha256`, 'utf8').trimEnd();

@@ -398,7 +398,7 @@
       </div>
 
       <div class="cover-title-row">
-        <img src="icons/icon-128.png" alt="CineGlow Logo" class="cover-logo">
+        <img src="../icons/icon-128.png" alt="CineGlow Logo" class="cover-logo">
         <h1 class="cover-title">CineGlow Pro for YouTube</h1>
       </div>
 
@@ -406,7 +406,7 @@
         Ambient lighting, audio controls, and playback tools for YouTube. How the extension works and where to change its settings.
       </p>
 
-      <img src="store_assets/marquee_promo_1400x560.jpg" alt="CineGlow Showcase" class="cover-hero-image">
+      <img src="../store_assets/marquee_promo_1400x560.jpg" alt="CineGlow Showcase" class="cover-hero-image">
 
       <div class="cover-card">
         <div class="cover-grid">
@@ -870,7 +870,7 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <h2>5.1 Storage and external requests</h2>
 <p>Settings use <code>chrome.storage.sync</code>, and enterprise administrators can override selected policies via <code>chrome.storage.managed</code> (<code>managed-schema.json</code>). Archived annotation XML and local UI/kill-switch state (<code>auraKillSwitchActive</code>) use <code>chrome.storage.local</code>. When <strong>Lock Video Quality</strong> is enabled, the quality controller also writes the selected quality to YouTube&#39;s <code>yt-player-quality</code> local-storage entry. Screenshots and recordings are downloaded locally to the user&#39;s computer.</p>
 <p>When enabled, <strong>SponsorBlock</strong> queries <code>sponsor.ajay.app</code> (on by default), <strong>Return Dislikes</strong> queries <code>returnyoutubedislikeapi.com</code> (off by default), and <strong>Restore Annotations</strong> queries <code>storage.googleapis.com</code> (off by default) using the public video ID. Page overlays also load the <code>Noto Emoji</code> stylesheet from <code>fonts.googleapis.com</code> (while popup fonts are bundled locally in <code>icons/fonts/</code>).</p>
-<p>The requests do not add user-account credentials or a user profile. Receiving services can still see ordinary connection information, including the source IP address and requested video ID. The repository does not include a developer-run analytics or telemetry service. <a href="PRIVACY.md">PRIVACY.md</a> explains these behaviours for users.</p>
+<p>The requests do not add user-account credentials or a user profile. Receiving services can still see ordinary connection information, including the source IP address and requested video ID. The repository does not include a developer-run analytics or telemetry service. <a href="../PRIVACY.md">PRIVACY.md</a> explains these behaviours for users.</p>
 <h2>5.2 Resource use</h2>
 <p>The small glow canvas keeps frame-sampling work limited. Its update loop responds to playback and visibility state, and the player manager releases listeners as videos change. Browser-native Web Audio nodes handle compression and filtering.</p>
 <p>Other features have separate timers and callbacks. Examples include black-border scanning, the stats panel, annotation timing, ad checks, and recording. Resource use therefore depends on which features are active, the video, and the browser. These checks can still use resources after the glow has stopped drawing.</p>

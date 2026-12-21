@@ -38,7 +38,9 @@ def main():
     if not set(REQUIRED).issubset(files):
         raise SystemExit("Missing required release files")
 
-    out = ROOT / f"YouTube-CineGlow-v{version}.zip"
+    out = ROOT / "releases" / f"YouTube-CineGlow-v{version}.zip"
+    if not sys.argv[1:]:
+        out.parent.mkdir(exist_ok=True)
     if sys.argv[1:]:
         data = out.read_bytes()
     else:

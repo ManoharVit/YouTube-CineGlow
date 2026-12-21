@@ -7,7 +7,7 @@ const { execFileSync } = require('node:child_process');
 const REPO_ROOT = path.resolve(__dirname, '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'manifest.json');
 const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
-const ZIP_PATH = path.join(REPO_ROOT, `YouTube-CineGlow-v${manifest.version}.zip`);
+const ZIP_PATH = path.join(REPO_ROOT, 'releases', `YouTube-CineGlow-v${manifest.version}.zip`);
 
 const APPROVED_PERMISSIONS = [
   'alarms',

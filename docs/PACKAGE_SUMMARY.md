@@ -1,8 +1,8 @@
 # Chrome Web Store Package Summary — CineGlow Pro for YouTube v3.1.0
 
 - Release candidate `3.1.0` (Manifest V3)
-- [YouTube-CineGlow-v3.1.0.zip](YouTube-CineGlow-v3.1.0.zip)
-- [SHA-256 checksum](YouTube-CineGlow-v3.1.0.zip.sha256)
+- [YouTube-CineGlow-v3.1.0.zip](../releases/YouTube-CineGlow-v3.1.0.zip)
+- [SHA-256 checksum](../releases/YouTube-CineGlow-v3.1.0.zip.sha256)
 
 ---
 
@@ -62,17 +62,17 @@ Customise YouTube viewing with ambient lighting and related playback, audio, dis
 
 | Asset Type | Required Dimensions | Recommended Size | Project File Path |
 |---|---|---|---|
-| **Store Icon** | 128 × 128 px (PNG) | < 50 KB | [`icons/icon-128.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/icons/icon-128.png) |
-| **Small Promo Tile** | 440 × 280 px (PNG) | < 500 KB | [`store_assets/promo_tile_440x280.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/promo_tile_440x280.png) (24.3 KB) |
-| **Marquee Promo Tile** | 1400 × 560 px (PNG) | 1.5 – 2.5 MB | [`store_assets/marquee_promo_1400x560.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/marquee_promo_1400x560.png) (2.24 MB) |
-| **Screenshot 1: Ambient Glow & Popup** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_1_ambient_lighting.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/screenshot_1_ambient_lighting.png) (719 KB PNG / 255 KB JPG) |
-| **Screenshot 2: Playback Settings** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_2_playback_settings.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/screenshot_2_playback_settings.png) (1.43 MB PNG / 205 KB JPG) |
-| **Screenshot 3: Quality Stats HUD** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_3_stats_overlay.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/screenshot_3_stats_overlay.png) (1.32 MB PNG / 173 KB JPG) |
-| **Screenshot 4: Clean Theater Mode** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_4_theatre_mode.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/screenshot_4_theatre_mode.png) (1.06 MB PNG / 129 KB JPG) |
-| **Screenshot 5: 4K Snap, SponsorBlock & Ultrawide** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_5_frame_snap.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/screenshot_5_frame_snap.png) (1.09 MB PNG / 381 KB JPG) |
-| **Screenshot 6: ScreenX 4-Sided Glow** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_6_screenx_glow.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/screenshot_6_screenx_glow.png) (1003 KB PNG / 307 KB JPG) |
-| **Alternate: Crop Black Bars** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_autocrop_blackbars.png`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/screenshot_autocrop_blackbars.png) (1.20 MB PNG / 184 KB JPG) |
-| **Demonstration Video** | 1920 × 1080 px (MP4, 96s, 4.59 Mbps) | < 100 MB | [`store_assets/YouTube_CineGlow_Pro_Demo.mp4`](file:///Users/girimanoharv/Downloads/Misc/CineGlow/store_assets/YouTube_CineGlow_Pro_Demo.mp4) (52.51 MB) |
+| **Store Icon** | 128 × 128 px (PNG) | < 50 KB | [`icons/icon-128.png`](../icons/icon-128.png) |
+| **Small Promo Tile** | 440 × 280 px (PNG) | < 500 KB | [`store_assets/promo_tile_440x280.png`](../store_assets/promo_tile_440x280.png) (24.3 KB) |
+| **Marquee Promo Tile** | 1400 × 560 px (PNG) | 1.5 – 2.5 MB | [`store_assets/marquee_promo_1400x560.png`](../store_assets/marquee_promo_1400x560.png) (2.24 MB) |
+| **Screenshot 1: Ambient Glow & Popup** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_1_ambient_lighting.png`](../store_assets/screenshot_1_ambient_lighting.png) (719 KB PNG / 255 KB JPG) |
+| **Screenshot 2: Playback Settings** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_2_playback_settings.png`](../store_assets/screenshot_2_playback_settings.png) (1.43 MB PNG / 205 KB JPG) |
+| **Screenshot 3: Quality Stats HUD** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_3_stats_overlay.png`](../store_assets/screenshot_3_stats_overlay.png) (1.32 MB PNG / 173 KB JPG) |
+| **Screenshot 4: Clean Theater Mode** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_4_theatre_mode.png`](../store_assets/screenshot_4_theatre_mode.png) (1.06 MB PNG / 129 KB JPG) |
+| **Screenshot 5: 4K Snap, SponsorBlock & Ultrawide** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_5_frame_snap.png`](../store_assets/screenshot_5_frame_snap.png) (1.09 MB PNG / 381 KB JPG) |
+| **Screenshot 6: ScreenX 4-Sided Glow** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_6_screenx_glow.png`](../store_assets/screenshot_6_screenx_glow.png) (1003 KB PNG / 307 KB JPG) |
+| **Alternate: Crop Black Bars** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_autocrop_blackbars.png`](../store_assets/screenshot_autocrop_blackbars.png) (1.20 MB PNG / 184 KB JPG) |
+| **Demonstration Video** | 1920 × 1080 px (MP4, 96s, 4.59 Mbps) | < 100 MB | [`store_assets/YouTube_CineGlow_Pro_Demo.mp4`](../store_assets/YouTube_CineGlow_Pro_Demo.mp4) (52.51 MB) |
 
 ---
 
