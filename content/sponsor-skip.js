@@ -13,7 +13,7 @@
   const SPONSOR_MARKER_CLASS = 'cineglow-sponsor-marker';
 
   let settings = {
-    sponsorBlockEnabled: true,
+    sponsorBlockEnabled: false,
     sponsorBlockMode: 'skip', // 'skip' | 'fastforward'
     sponsorBlockCategories: ['sponsor', 'selfpromo', 'interaction'],
     sponsorBlockNotice: true
@@ -21,6 +21,8 @@
 
   let isKilled = false;
   let isThirdPartyDisabled = false;
+  let settingsRevision = 0;
+  let settingsReady = false;
   let currentVideoId = null;
   let activeVideo = null;
   let activePlayer = null;
@@ -353,34 +355,30 @@
   }
 
   async function loadSettings() {
+    const revision = ++settingsRevision;
     if (isKilled || window.CineGlowKilled) return;
     if (!checkContextOrTeardown()) return;
     try {
       if (typeof chrome !== 'undefined' && chrome.storage) {
         const [local, managed, stored] = await Promise.all([
-          chrome.storage.local?.get(['auraKillSwitchActive']).catch(() => ({})),
-          chrome.storage.managed?.get(['DisableThirdPartyAPIs', 'KillSwitch']).catch(() => ({})),
+          chrome.storage.local.get(['auraKillSwitchActive']),
+          chrome.storage.managed?.get(['DisableThirdPartyAPIs', 'KillSwitch']),
           chrome.storage.sync?.get([
             'sponsorBlockEnabled',
             'sponsorBlockMode',
             'sponsorBlockCategories',
             'sponsorBlockNotice'
-          ]).catch(() => ({}))
+          ])
         ]);
+        if (isKilled || window.CineGlowKilled || revision !== settingsRevision) return;
 
         if (local?.auraKillSwitchActive || managed?.KillSwitch) {
           teardownKillSwitch();
           return;
         }
-        if (managed?.DisableThirdPartyAPIs) {
-          isThirdPartyDisabled = true;
-        }
-
-        if (stored.sponsorBlockEnabled !== undefined) {
-          settings.sponsorBlockEnabled = Boolean(stored.sponsorBlockEnabled);
-        } else if (typeof AURA_DEFAULTS !== 'undefined' && AURA_DEFAULTS.sponsorBlockEnabled !== undefined) {
-          settings.sponsorBlockEnabled = Boolean(AURA_DEFAULTS.sponsorBlockEnabled);
-        }
+        isThirdPartyDisabled = managed?.DisableThirdPartyAPIs === true;
+        settings.sponsorBlockEnabled = stored.sponsorBlockEnabled === true;
+        settingsReady = true;
 
         if (stored.sponsorBlockMode) {
           settings.sponsorBlockMode = stored.sponsorBlockMode;
@@ -398,7 +396,9 @@
           settings.sponsorBlockNotice = Boolean(stored.sponsorBlockNotice);
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      return;
+    }
 
     if (!settings.sponsorBlockEnabled) {
       stopChapterWatch();
@@ -414,6 +414,11 @@
   const handleStorageChange = (changes, area) => {
     if (isKilled || window.CineGlowKilled) return;
     if (!checkContextOrTeardown()) return;
+    if (!settingsReady && ((area === 'sync' && Object.keys(changes).some(k => k.startsWith('sponsorBlock'))) ||
+        (area === 'managed' && changes.DisableThirdPartyAPIs && !changes.KillSwitch))) {
+      loadSettings();
+      return;
+    }
     if (area === 'managed') {
       if (changes.KillSwitch?.newValue === true) {
         teardownKillSwitch();
@@ -431,7 +436,7 @@
     if (area === 'sync') {
       let changed = false;
       if ('sponsorBlockEnabled' in changes) {
-        settings.sponsorBlockEnabled = Boolean(changes.sponsorBlockEnabled.newValue);
+        settings.sponsorBlockEnabled = changes.sponsorBlockEnabled.newValue === true;
         changed = true;
       }
       if ('sponsorBlockMode' in changes) {
@@ -630,7 +635,7 @@
 
   async function fetchSegments(videoId) {
     if (isKilled || window.CineGlowKilled) return [];
-    if (!checkContextOrTeardown() || !videoId) return [];
+    if (!settingsReady || !settings.sponsorBlockEnabled || !checkContextOrTeardown() || !videoId) return [];
 
     const cats = (settings.sponsorBlockCategories?.length > 0)
       ? settings.sponsorBlockCategories
@@ -675,17 +680,6 @@
         } else if (Array.isArray(responseData)) {
           apiSegments = responseData;
           apiFetchSucceeded = true;
-        } else if (!isKilled && !signal.aborted && !isThirdPartyDisabled) {
-          const url = `https://sponsor.ajay.app/api/skipSegments?videoID=${encodeURIComponent(videoId)}&categories=${encodeURIComponent(JSON.stringify(cats))}`;
-          const fetchFn = (typeof fetchWithBackoff === 'function') ? fetchWithBackoff : fetch;
-          if (typeof fetchFn === 'function') {
-            const resp = await fetchFn(url, { signal, cache: 'no-cache' }).catch(() => null);
-            if (resp?.ok) {
-              apiFetchSucceeded = true;
-              const data = await resp.json().catch(() => []);
-              if (Array.isArray(data)) apiSegments = data;
-            }
-          }
         }
       } catch (_) {}
     }
@@ -1236,6 +1230,7 @@
   }
 
   async function updateForCurrentVideo(refresh = false) {
+    if (!settingsReady) return;
     if (isKilled || window.CineGlowKilled) return;
     if (!checkContextOrTeardown()) return;
     const vId = getVideoId();

@@ -65,7 +65,7 @@
           return;
         }
         isAdBlockPolicyDisabled ??= managed?.DisableAdBlock === true;
-        userEnabled ??= stored.adblockEnabled ?? true;
+        userEnabled ??= stored.adblockEnabled === true;
         settingsLoaded = true;
       }
     } catch (_) {
@@ -111,7 +111,7 @@
     if (area === 'managed' && changes.DisableAdBlock) {
       isAdBlockPolicyDisabled = changes.DisableAdBlock.newValue === true;
     } else if (area === 'sync' && changes.adblockEnabled) {
-      userEnabled = changes.adblockEnabled.newValue ?? true;
+      userEnabled = changes.adblockEnabled.newValue === true;
     } else {
       return;
     }

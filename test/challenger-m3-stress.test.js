@@ -266,7 +266,7 @@ describe('Milestone M3 Empirical Challenger & Adversarial Stress Suite', () => {
       assert.ok(estimatedBytes < 50000, 'Bounded cache must consume < 50KB memory');
     });
 
-    test('1.5 Web Audio hardware context limit defense: AudioContext cleanly bypasses and disconnects across 25 tabs', () => {
+    test('1.5 Web Audio hardware context limit defense: AudioContext cleanly bypasses and disconnects across 25 tabs', async () => {
       const activeContexts = [];
 
       // Initialize 25 tabs with audio processors
@@ -289,7 +289,9 @@ describe('Milestone M3 Empirical Challenger & Adversarial Stress Suite', () => {
         })();
 
         const runner = new Function('window', 'document', 'chrome', `'use strict'; ${audioProcessorCode}`);
+        await env.chrome.storage.sync.set({ enabled: true, screenXMode: false, audioReactive: true });
         runner(tabWin, env.document, env.chrome);
+        await Promise.resolve();
 
         if (tabWin.CineGlowAudioCtx) {
           activeContexts.push({
@@ -302,7 +304,7 @@ describe('Milestone M3 Empirical Challenger & Adversarial Stress Suite', () => {
         }
       }
 
-      assert.strictEqual(activeContexts.length, 25, 'All 25 tabs must instantiate an AudioContext under default audioReactive: true');
+      assert.strictEqual(activeContexts.length, 25, 'All 25 tabs must instantiate an AudioContext with reactive Classic glow active');
 
       // Dispatch emergency kill switch event to all tabs
       for (const item of activeContexts) {

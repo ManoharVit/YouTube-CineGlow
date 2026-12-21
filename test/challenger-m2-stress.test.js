@@ -327,7 +327,7 @@ describe('Milestone M2 Empirical Challenger & Adversarial Stress Suite', () => {
         const messageListeners = [];
         const mockChrome = {
           storage: {
-            sync: { get: async () => ({}), set: async () => {} },
+            sync: { get: async () => ({ returnDislikes: true }), set: async () => {} },
             local: { get: async () => ({}), set: async () => {} },
             managed: { get: async () => ({ DisableThirdPartyAPIs: false }) },
             onChanged: { addListener: () => {} }
@@ -388,7 +388,7 @@ describe('Milestone M2 Empirical Challenger & Adversarial Stress Suite', () => {
         const messageListeners = [];
         const mockChrome = {
           storage: {
-            sync: { get: async () => ({}), set: async () => {} },
+            sync: { get: async () => ({ returnDislikes: true }), set: async () => {} },
             local: { get: async () => ({}), set: async () => {} },
             managed: { get: async () => ({ DisableThirdPartyAPIs: false }) },
             onChanged: { addListener: () => {} }
@@ -429,7 +429,7 @@ describe('Milestone M2 Empirical Challenger & Adversarial Stress Suite', () => {
       const messageListeners = [];
       const mockChrome = {
         storage: {
-          sync: { get: async () => ({}), set: async () => {} },
+          sync: { get: async () => ({ returnDislikes: true }), set: async () => {} },
           local: { get: async () => ({}), set: async () => {} },
           managed: { get: async () => ({ DisableThirdPartyAPIs: false }) },
           onChanged: { addListener: () => {} }

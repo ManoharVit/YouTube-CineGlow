@@ -33,6 +33,7 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
 
   beforeEach(() => {
     env = setupMockEnvironment('https://www.youtube.com/watch?v=sponsorTest123');
+    env.chrome.storage.sync._data.sponsorBlockEnabled = true;
     originalWindow = globalThis.window;
     originalDocument = globalThis.document;
     originalChrome = globalThis.chrome;
@@ -82,9 +83,29 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
   });
 
   describe('1. Default Settings & Configuration Schema', () => {
+    for (const mode of ['delay', 'failure', 'stale']) {
+      test('no lookup while disabled, settings ' + mode, async () => {
+        let finish;
+        let calls = 0;
+        const pending = new Promise(resolve => { finish = resolve; });
+        chrome.storage.sync.get = () => mode === 'failure' ? Promise.reject(new Error()) : pending;
+        chrome.runtime.sendMessage = (_, cb) => { calls++; cb({ success: true, segments: [] }); };
+        loadSponsorSkip();
+        document.dispatchEvent(new Event('yt-navigate-finish'));
+        if (mode === 'stale') {
+          chrome.storage.sync.get = async () => ({ sponsorBlockEnabled: false });
+          for (const fn of chrome.storage.onChanged._listeners) fn({ sponsorBlockEnabled: { newValue: false } }, 'sync');
+        }
+        finish({ sponsorBlockEnabled: mode === 'stale' });
+        await new Promise(setImmediate);
+        document.dispatchEvent(new Event('yt-page-data-updated'));
+        assert.equal(calls, 0);
+        assert.equal(window.CineGlowSponsorBlock.settings.sponsorBlockEnabled, false);
+      });
+    }
     test('AURA_DEFAULTS includes sponsor block settings with calibrated defaults', () => {
       const defaults = loadDefaults();
-      assert.strictEqual(defaults.sponsorBlockEnabled, true, 'sponsorBlockEnabled default must be true');
+      assert.equal(defaults.sponsorBlockEnabled, false);
       assert.strictEqual(defaults.sponsorBlockMode, 'skip', 'sponsorBlockMode default must be skip');
       assert.deepStrictEqual(defaults.sponsorBlockCategories, ['sponsor', 'selfpromo', 'interaction'], 'Default categories must cover sponsor, selfpromo, interaction');
       assert.strictEqual(defaults.sponsorBlockNotice, true, 'sponsorBlockNotice default must be true');
@@ -1412,7 +1433,8 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
           });
         }
       });
-      globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => [] });
+      let direct = 0;
+      globalThis.fetch = async () => { direct++; return new Response(null, { status: 503 }); };
 
       loadSponsorSkip();
       await new Promise(r => setTimeout(r, 20));
@@ -1420,6 +1442,7 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
 
       // Transient 503 must NOT cache empty array forever
       const firstTry = await api.fetchSegments('retryVid123');
+      assert.equal(direct, 0);
       assert.deepStrictEqual(firstTry, []);
       const secondTry = await api.fetchSegments('retryVid123');
       assert.strictEqual(secondTry.length, 1, 'Transient 503 failure must not populate segmentCache with []');

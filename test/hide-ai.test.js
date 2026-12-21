@@ -15,6 +15,14 @@ function loadDefaults() {
   return ctx.globalThis.AURA_DEFAULTS;
 }
 
+function setMainWorldHideAi(win, listener, enabled = true) {
+  listener.fn({
+    source: win,
+    origin: win.location.origin,
+    data: { type: 'CINEGLOW_SET_HIDE_AI_STATE', enabled }
+  });
+}
+
 describe('Hide AI Videos (Option 1: YouTube Official Disclosures)', () => {
   let env;
   let origGlobals;
@@ -281,6 +289,13 @@ describe('Hide AI Videos (Option 1: YouTube Official Disclosures)', () => {
       data: { type: 'CINEGLOW_CHECK_AI_DISCLOSURE' }
     });
 
+    assert.strictEqual(posted.length, 0, 'Direct requests before persisted settings resolve must be ignored');
+    setMainWorldHideAi(mwWindow, checkListener);
+    checkListener.fn({
+      source: mwWindow,
+      origin: mwWindow.location.origin,
+      data: { type: 'CINEGLOW_CHECK_AI_DISCLOSURE' }
+    });
     const msg = posted.find(p => p.data?.type === 'CINEGLOW_AI_DISCLOSURE_RESPONSE');
     assert.ok(msg, 'Should emit disclosure response');
     assert.strictEqual(msg.data.videoId, 'flagVid00001');
@@ -355,6 +370,7 @@ describe('Hide AI Videos (Option 1: YouTube Official Disclosures)', () => {
 
     const checkListener = listeners.find(l => l.type === 'message' && l.fn.name === 'handleAiDisclosureMessage');
     assert.ok(checkListener, 'handleAiDisclosureMessage must register on window');
+    setMainWorldHideAi(mwWindow, checkListener);
 
     checkListener.fn({
       source: mwWindow,
@@ -492,6 +508,7 @@ describe('Hide AI Videos (Option 1: YouTube Official Disclosures)', () => {
       mwWindow, mwDoc, JSON, Function, setTimeout, setInterval, clearInterval
     );
     const mwListener = listeners.find(l => l.type === 'message' && l.fn.name === 'handleAiDisclosureMessage');
+    setMainWorldHideAi(mwWindow, mwListener);
     mwListener.fn({
       source: mwWindow,
       origin: mwWindow.location.origin,
@@ -573,6 +590,36 @@ describe('Hide AI Videos (Option 1: YouTube Official Disclosures)', () => {
     assert.strictEqual(globalThis.window.CineGlowHideAi.getState().disclosureReason, 'Altered or synthetic content');
   });
 
+  test('unrelated watch changes skip disclosure queries and a late panel is detected once', async () => {
+    globalThis.MutationObserver = MockMutationObserver;
+    env.chrome.storage.sync._data.hideAiVideos = true;
+    new Function(hideAiCode)();
+    await new Promise(setImmediate);
+    const observer = MockMutationObserver.instances[0];
+    const body = document.body;
+    const all = body.querySelectorAll.bind(body);
+    let scans = 0;
+    body.querySelectorAll = selector => {
+      if (selector.includes('ytd-video-attributes-renderer')) scans++;
+      return all(selector);
+    };
+    for (let i = 0; i < 100; i++) {
+      observer.trigger([{ target: body, attributeName: 'aria-label', addedNodes: [], removedNodes: [] }]);
+      await Promise.resolve();
+    }
+    assert.equal(scans, 0);
+    const wrapper = new MockElement('section');
+    const panel = new MockElement('ytd-video-attributes-renderer');
+    panel.textContent = 'How this content was made · Altered or synthetic content';
+    wrapper.appendChild(panel);
+    body.appendChild(wrapper);
+    observer.trigger([{ target: body, addedNodes: [wrapper] }]);
+    observer.trigger([{ target: panel, addedNodes: [] }]);
+    await Promise.resolve();
+    assert.equal(scans, 1);
+    assert.equal(document.documentElement.getAttribute('cineglow-ai-watch-hidden'), 'true');
+  });
+
   test('MutationObserver infinite scroll throttles MAIN-world feed re-queries and ignores overlay-only mutations', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     globalThis.MutationObserver = MockMutationObserver;
@@ -599,6 +646,7 @@ describe('Hide AI Videos (Option 1: YouTube Official Disclosures)', () => {
     lateCard.appendChild(new MockElement('a', { href: '/watch?v=lateInf0001' }));
     env.document.body.appendChild(lateCard);
     observer.trigger([{ target: env.document.body, addedNodes: [lateCard], removedNodes: [] }]);
+    await Promise.resolve();
 
     t.mock.timers.tick(50);
     assert.strictEqual(posted.filter(m => m?.type === 'CINEGLOW_CHECK_FEED_AI_DISCLOSURES').length, initialFeedQueries);
@@ -625,6 +673,7 @@ describe('Hide AI Videos (Option 1: YouTube Official Disclosures)', () => {
     secondCard.appendChild(new MockElement('a', { href: '/watch?v=lateInf0002' }));
     env.document.body.appendChild(secondCard);
     observer.trigger([{ target: env.document.body, addedNodes: [secondCard], removedNodes: [] }]);
+    await Promise.resolve();
     assert.strictEqual(
       posted.filter(m => m?.type === 'CINEGLOW_CHECK_FEED_AI_DISCLOSURES').length,
       initialFeedQueries + 2,
@@ -639,6 +688,78 @@ describe('Hide AI Videos (Option 1: YouTube Official Disclosures)', () => {
     }));
     assert.strictEqual(lateCard.getAttribute('data-cineglow-ai-hidden'), 'true');
     assert.strictEqual(secondCard.getAttribute('data-cineglow-ai-hidden'), 'true');
+  });
+
+  test('disabled navigation avoids feed data reads and enabled mutation batches inspect only affected cards', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    globalThis.MutationObserver = MockMutationObserver;
+    Object.assign(env.window.location, { href: 'https://www.youtube.com/', pathname: '/', search: '' });
+
+    const counts = { feedQueries: 0, unchangedMain: 0, changedMain: 0, unchangedDom: 0 };
+    const marked = id => ({ videoId: id, badges: [{ badgeViewModel: { badgeStyle: 'BADGE_STYLE_TYPE_AI_DISCLOSURE' } }] });
+    const steadyCard = new MockElement('ytd-rich-item-renderer', { 'data-video-id': 'unchanged00' });
+    const lateCard = new MockElement('ytd-rich-item-renderer', { 'data-video-id': 'changed0001' });
+    const unchangedQuery = steadyCard.querySelectorAll.bind(steadyCard);
+    steadyCard.querySelectorAll = selector => {
+      if (selector.includes('yt-badge-view-model')) counts.unchangedDom++;
+      return unchangedQuery(selector);
+    };
+    let lateData = { videoId: 'changed0001' };
+    Object.defineProperty(steadyCard, 'data', { get() { counts.unchangedMain++; return { videoId: 'unchanged00' }; } });
+    Object.defineProperty(lateCard, 'data', { get() { counts.changedMain++; return lateData; } });
+    for (const card of [steadyCard, lateCard]) env.document.body.appendChild(card);
+    const all = env.document.querySelectorAll.bind(env.document);
+    env.document.querySelectorAll = selector => {
+      if (!selector.includes('ytd-rich-item-renderer')) return all(selector);
+      counts.feedQueries++;
+      return env.document.body.querySelectorAll(selector);
+    };
+    env.window.postMessage = (data, origin) => env.window.dispatchEvent(Object.assign(new Event('message'), {
+      source: env.window,
+      origin,
+      data
+    }));
+
+    new Function(mainWorldCode)();
+    new Function(hideAiCode)();
+    await new Promise(setImmediate);
+    const navigate = () => {
+      env.document.dispatchEvent(new Event('yt-navigate-finish'));
+      env.document.dispatchEvent(new Event('yt-page-data-updated'));
+    };
+    navigate();
+    assert.deepStrictEqual(counts, { feedQueries: 0, unchangedMain: 0, changedMain: 0, unchangedDom: 0 });
+
+    env.window.CineGlowHideAi.applyEnabledState(true);
+    const observer = MockMutationObserver.instances.find(o => o.options?.attributeFilter?.includes('data-video-id'));
+    assert.ok(observer);
+    assert.deepStrictEqual(counts, { feedQueries: 1, unchangedMain: 1, changedMain: 1, unchangedDom: 1 });
+
+    lateData = marked('changed0001');
+    const mutation = () => observer.trigger([{ target: lateCard, addedNodes: [], removedNodes: [] }]);
+    mutation();
+    mutation();
+    await Promise.resolve();
+    t.mock.timers.tick(2500);
+    assert.deepStrictEqual(counts, { feedQueries: 1, unchangedMain: 1, changedMain: 2, unchangedDom: 1 });
+    assert.strictEqual(lateCard.getAttribute('data-cineglow-ai-hidden'), 'true');
+
+    // YouTube can reuse a previously hidden card for a different video.
+    lateCard.setAttribute('data-video-id', 'recycled001');
+    lateData = { videoId: 'recycled001' };
+    mutation();
+    await Promise.resolve();
+    t.mock.timers.tick(2500);
+    assert.strictEqual(lateCard.hasAttribute('data-cineglow-ai-hidden'), false);
+    assert.deepStrictEqual(counts, { feedQueries: 1, unchangedMain: 1, changedMain: 3, unchangedDom: 1 });
+
+    env.window.CineGlowHideAi.applyEnabledState(false);
+    navigate();
+    env.window.postMessage({ type: 'CINEGLOW_CHECK_FEED_AI_DISCLOSURES' }, env.window.location.origin);
+    t.mock.timers.tick(2500);
+    assert.deepStrictEqual(counts, { feedQueries: 1, unchangedMain: 1, changedMain: 3, unchangedDom: 1 });
+    assert.strictEqual(observer.target, null, 'The feed observer must disconnect on opt out');
+    env.window.postMessage({ type: 'AURA_EMERGENCY_KILL_SWITCH' }, env.window.location.origin);
   });
 
   test('syncWatchBlockingUi avoids rewriting identical overlay text and html attribute on repeated scans', async () => {

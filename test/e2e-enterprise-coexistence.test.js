@@ -305,6 +305,7 @@ describe('Tier 1: Feature Coverage (70 Tests)', () => {
   describe('Feature 5: Security Agent & SSL Inspection Compatibility (T1-F05)', () => {
     test('T1-F05-01: Outbound HTTPS Fetch Transparent Proxying via Enterprise Root CA Simulation', async () => {
       const harness = setupEnterpriseHarness();
+      await harness.chrome.storage.sync.set({ returnDislikes: true });
       globalThis.window = harness.window;
       globalThis.document = harness.document;
       globalThis.chrome = harness.chrome;
@@ -369,6 +370,7 @@ describe('Tier 1: Feature Coverage (70 Tests)', () => {
 
     test('T1-F05-05: Clean TLS Transport Handshake Resilience over Intercepted SSL Connections', async () => {
       const harness = setupEnterpriseHarness();
+      await harness.chrome.storage.sync.set({ restoreAnnotations: true });
       globalThis.window = harness.window;
       globalThis.document = harness.document;
       globalThis.chrome = harness.chrome;
@@ -804,12 +806,18 @@ describe('Tier 1: Feature Coverage (70 Tests)', () => {
 
       new Function(fs.readFileSync(path.join(REPO_ROOT, 'content/youtube-quality.js'), 'utf8'))();
 
+      const requests = [];
+      harness.window.postMessage = message => requests.push(message);
+      await harness.window.CineGlowQuality.loadSettings();
+
       // Push ForceDefaultQuality policy
       await harness.chrome.storage.managed.adminPush({ ForceDefaultQuality: 'hd720' });
+      await harness.window.CineGlowQuality.applyQuality();
 
       assert.strictEqual(globalThis.window.CineGlowQuality.settings.preferredQuality, 'hd720');
-      const ytQuality = harness.window.localStorage.getItem('yt-player-quality');
-      assert.ok(ytQuality.includes('hd720'), 'localStorage must reflect hd720 policy');
+      assert.ok(requests.some(message => message.type === 'AURA_SET_QUALITY' && message.quality === 'hd720'));
+      assert.strictEqual(harness.window.localStorage.getItem('yt-player-quality'), null);
+      harness.window.CineGlowQuality.teardownKillSwitch();
     });
 
     test('T1-F10-05: Schema Conformance Validation against managed-schema.json Draft-03 Spec', () => {
@@ -1077,7 +1085,7 @@ describe('Tier 1: Feature Coverage (70 Tests)', () => {
       assert.strictEqual(globalThis.window.CineGlowKilled, true, 'window.CineGlowKilled must be true');
     });
 
-    test('T1-F13-04: Web Audio Graph Disconnect & AudioContext Muting upon Kill Signal', () => {
+    test('T1-F13-04: Web Audio Graph Disconnect & AudioContext Muting upon Kill Signal', async () => {
       const harness = setupEnterpriseHarness('https://www.youtube.com/watch?v=audioKill');
       const videoEl = new MockVideoElement();
       videoEl.className = 'html5-main-video';
@@ -1098,6 +1106,7 @@ describe('Tier 1: Feature Coverage (70 Tests)', () => {
 
       new Function(fs.readFileSync(path.join(REPO_ROOT, 'content/player-manager.js'), 'utf8'))();
       new Function(fs.readFileSync(path.join(REPO_ROOT, 'content/audio-processor.js'), 'utf8'))();
+      await Promise.resolve();
 
       assert.ok(globalThis.window.CineGlowAudioCtx, 'AudioContext must be initialized');
       const initialCtx = globalThis.window.CineGlowAudioCtx;
@@ -1173,7 +1182,7 @@ describe('Tier 1: Feature Coverage (70 Tests)', () => {
       backgroundTabs.forEach(t => assert.strictEqual(t.hidden, true));
     });
 
-    test('T1-F14-05: WeakMap Audio Node Garbage Collection across Tab Close/Open Cycles', () => {
+    test('T1-F14-05: Audio source reuse across video replacements', () => {
       const harness = setupEnterpriseHarness('https://www.youtube.com/watch?v=gcTest');
       globalThis.window = harness.window;
       globalThis.document = harness.document;
@@ -1493,6 +1502,7 @@ describe('Tier 2: Boundary & Corner Cases (70 Tests)', () => {
   describe('Feature 5 Boundaries: Security Agent & SSL Inspection Compatibility (T2-F05)', () => {
     test('T2-F05-01: Synthetic Zscaler/Proxy Dynamic Root CA Inspection', async () => {
       const harness = setupEnterpriseHarness();
+      await harness.chrome.storage.sync.set({ returnDislikes: true });
       globalThis.window = harness.window;
       globalThis.document = harness.document;
       globalThis.chrome = harness.chrome;
@@ -2053,7 +2063,7 @@ describe('Tier 2: Boundary & Corner Cases (70 Tests)', () => {
       assert.strictEqual(harness.document.getElementById('aura-ambient-canvas'), null);
     });
 
-    test('T2-F13-03: Kill Switch Activation During Active Web Audio DSP Processing', () => {
+    test('T2-F13-03: Kill Switch Activation During Active Web Audio DSP Processing', async () => {
       const harness = setupEnterpriseHarness('https://www.youtube.com/watch?v=audioDspKill');
       const playerEl = harness.document.createElement('div');
       playerEl.id = 'movie_player';
@@ -2074,6 +2084,7 @@ describe('Tier 2: Boundary & Corner Cases (70 Tests)', () => {
 
       new Function(fs.readFileSync(path.join(REPO_ROOT, 'content/player-manager.js'), 'utf8'))();
       new Function(fs.readFileSync(path.join(REPO_ROOT, 'content/audio-processor.js'), 'utf8'))();
+      await Promise.resolve();
 
       const ctx = globalThis.window.CineGlowAudioCtx;
       assert.ok(ctx);
@@ -2473,6 +2484,7 @@ describe('Tier 3: Cross-Feature Combinations (16 Pairwise Tests)', () => {
 
   test('T3-INT-07: Corporate SSL Inspection / MITM Proxy x OAuth2 Token Refresh & API Egress', async () => {
     const harness = setupEnterpriseHarness();
+    await harness.chrome.storage.sync.set({ returnDislikes: true });
     globalThis.window = harness.window;
     globalThis.document = harness.document;
     globalThis.chrome = harness.chrome;
@@ -2946,6 +2958,7 @@ describe('Tier 4: Real-World Enterprise Workload Scenarios (7 Scenarios)', () =>
 
   test('T4-SCN-06: Zero-Trust Strict Proxy & MITM SSL Inspection', async () => {
     const harness = setupEnterpriseHarness();
+    await harness.chrome.storage.sync.set({ returnDislikes: true });
     globalThis.window = harness.window;
     globalThis.document = harness.document;
     globalThis.chrome = harness.chrome;
@@ -3041,8 +3054,11 @@ describe('Tier 4: Real-World Enterprise Workload Scenarios (7 Scenarios)', () =>
     assert.strictEqual(harness.window.CineGlowQuality.isForcedByPolicy(), true);
     assert.strictEqual(harness.window.CineGlowQuality.settings.preferredQuality, 'hd720');
 
-    const ytQuality = JSON.parse(harness.window.localStorage.getItem('yt-player-quality'));
-    assert.strictEqual(JSON.parse(ytQuality.data).quality, 'hd720');
+    const requests = [];
+    harness.window.postMessage = message => requests.push(message);
+    harness.window.CineGlowQuality.applyQuality();
+    assert.ok(requests.some(message => message.type === 'AURA_SET_QUALITY' && message.quality === 'hd720'));
+    assert.strictEqual(harness.window.localStorage.getItem('yt-player-quality'), null);
 
     harness.window.CineGlowAdBlock?.teardownKillSwitch?.();
     harness.window.CineGlowQuality?.teardownKillSwitch?.();

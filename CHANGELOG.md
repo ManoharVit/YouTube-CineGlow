@@ -5,6 +5,17 @@ The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ---
 
+## [3.1.0] — Unreleased
+
+- Suspend ScreenX rendering when the player is offscreen, waiting or paused. Redraw when a frame or layout changes.
+- Load audio settings before building the Web Audio graph. Release listeners when a player is replaced.
+- Skip AI disclosure scans while Hide AI is off. Check changed cards when it is on.
+- Start fresh installations with Classic glow and make playback and layout changes opt-in.
+- Restore saved Classic tuning for upgrades that had never selected a glow mode.
+- Apply quality preferences to the current YouTube player and keep unrelated settings changes separate.
+- Report active-tab status in the popup and limit reload to supported YouTube tabs.
+- Restore YouTube’s theme on watch-page exit.
+
 ## [3.0.1] — Unreleased
 
 ### Fixed

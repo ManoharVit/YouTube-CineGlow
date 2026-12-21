@@ -901,7 +901,7 @@
       }
     }
 
-    if (!audioTrack && !hasWebAudioSource) {
+    if (!audioTrack && !hasWebAudioSource && !window.CineGlowAudioGetVideoSource) {
       audioTrack = connectWebAudioTap();
     }
 

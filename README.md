@@ -1,8 +1,8 @@
-# CineGlow Pro for YouTube (v3.0.1)
+# CineGlow Pro for YouTube (v3.1.0)
 
 [![Install on Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install%20CineGlow%20Pro-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/kfpebocfocjcmkgbgohobgailefaiogj?utm_source=item-share-cb)
 
-CineGlow adds soft reactive lighting around the YouTube player using colours sampled from the video as it plays—either via 4-sided **ScreenX Mode** (default ON) or customizable **Classic Mode** ambient glow. It runs in Chrome without extra hardware.
+CineGlow samples colours from your video. Fresh installs start with Classic glow unless a synced preference selects ScreenX.
 
 **[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/kfpebocfocjcmkgbgohobgailefaiogj?utm_source=item-share-cb)**
 
@@ -25,8 +25,10 @@ There are playback tools too: a 5-band equaliser, opt-in Volume Normalizer, volu
 |:---:|:---:|
 | Distraction-free theatre framing | Auto-detect and crop letterbox black bars |
 
-## What's new in version 3.0.1
+## What's new in version 3.1.0
 
+- Ad Blocker and SponsorBlock need an explicit opt-in. Upgrades keep saved choices.
+- Clean Theater, Hide Scrollbar, Auto-Crop, Hide End Screens and bass-reactive glow start off on new profiles.
 - CineGlow restores mute and playback speed after consecutive ads and respects ad-blocking preferences and managed policies.
 - Audio stays connected when you move a video into or out of YouTube’s miniplayer.
 - SponsorBlock detects chapters that load late and ignores timestamps from the previous video.
@@ -72,16 +74,16 @@ Everything shipped after tag `v2.4.0` (`2026-11-12`) is part of **3.0.0**:
 
 ### Ambient lighting
 
-The **Glow** tab runs lighting in either **ScreenX Mode** (default ON — a `640×360` 4-sided edge extension using a tuned cinema profile) or **Classic Mode** (`128×72` canvas with `Subtle`, `Balanced`, `Vivid`, and `Custom` presets).
+The **Glow** tab runs lighting in either **ScreenX Mode** (an optional `640×360` 4-sided edge extension using a tuned cinema profile) or **Classic Mode** (`128×72` canvas with `Subtle`, `Balanced`, `Vivid`, and `Custom` presets).
 
 **Active Edges**, **Fade-In**, **PiP Glow**, and **Refresh Rate** (`15 / 30 / 60 fps`) remain active in ScreenX Mode. Turn off ScreenX Mode to unlock Classic presets, Intensity, Spread, Smoothness, Blur Radius, Saturation, Contrast, Brightness, and Bass-Reactive Glow.
 
 ### Video and layout
 
 - **Lock Video Quality** (opt-in; `Resolution` set to `1080p` by default, or `720p` / `1440p` / `4K` / `Max`) and **Default Playback Speed** (`0.1×`–`2×`, clickable/double-click `1.0×` reset, up to `10×` from the floating menu).
-- **Auto-Crop Black Bars** detects and trims dark letterbox/pillarbox borders cleanly (default ON). **Fill Ultrawide Screen** zooms 21:9 videos (`1.34×`) inside the player container.
+- **Auto-Crop Black Bars** detects and trims dark letterbox/pillarbox borders cleanly (off on new profiles). **Fill Ultrawide Screen** zooms 21:9 videos (`1.34×`) inside the player container.
 - **Clean Theater Mode** hides the YouTube masthead (hover at the top edge to reveal) and recommendations around the centred player.
-- **Hide Scrollbar** removes the YouTube page scrollbar (default ON).
+- **Hide Scrollbar** removes the YouTube page scrollbar (off on new profiles).
 - **Lights Out Mode** dims the surrounding watch-page UI (`Shift+D`, `95%` default dimming with hover reveal).
 - **Picture Filters** adjust **Brightness**, **Contrast**, and **Warm Tint** (sepia).
 - **Codec Blockers** (**Block AV1**, **Block VP9**, **Block 60fps**) ask YouTube to avoid AV1, VP9, or high-frame-rate streams (blocking both AV1 and VP9 caps YouTube resolution at 1080p).
@@ -93,6 +95,8 @@ Cropping and zooming can cut off part of the image. Turn them off when you want 
 The audio controls work through the browser's Web Audio API:
 
 - **Volume Normalizer** (opt-in, off by default) uses soft dynamics compression (`-18 dB`, `4:1`, `+3.5 dB` makeup gain) with player-volume tracking to smooth loud/quiet passages while keeping YouTube's volume bar responsive. It changes audio dynamics; it is not a fixed-gain loudness match between videos.
+
+If one page retains 16 separate video elements with audio processing, additional elements use native audio without EQ, normalization, boost or bass-reactive glow until a slot frees up or you reload. Playing another video on an existing element does not use another slot.
 - **Volume Boost** goes from `100%` to `300%` of the normal level.
 - **Bass Boost** adds up to `15 dB` through an `80 Hz` low-shelf filter.
 - **Vocal Clarity** adds up to `12 dB` around `2.5 kHz`.
@@ -121,10 +125,10 @@ The draggable stats panel shows display and video frame rates, dropped frames, g
 - **Return Dislikes** fetches community dislike counts on watch pages and Shorts when enabled.
 - **Hide Shorts** removes Shorts shelves, feeds, and sidebar entries, and redirects `/shorts/<id>` links to `/watch`.
 - **Hide AI Videos** (opt-in) hides feed cards carrying YouTube's official AI/synthetic-content disclosure badges and pauses disclosed watch-page videos with **Skip to Next** and **Watch Anyway** actions.
-- **Hide End Screens** (`true` by default) removes end-card overlays plus top-right `.ytp-cards-teaser` / `.ytp-cards-button` player overlays.
+- **Hide End Screens** (off on new profiles) removes end-card overlays plus top-right `.ytp-cards-teaser` / `.ytp-cards-button` player overlays.
 - **Restore Annotations** (opt-in) restores archived notes, speech bubbles, and spotlights where available.
-- **Ad Blocker** (default ON) skips ads, prunes ad payloads, dismisses anti-adblock enforcement backdrops, and applies bundled ad and tracker DNR rules (`rules/adblock.json`).
-- **SponsorBlock** (on by default) skips or fast-forwards community segments at 16× with Undo support. Chapter hints only show a “Possible sponsor” marker.
+- **Ad Blocker** (opt-in) mutes detected ads and requests a skip when YouTube supports it. Eligible prerolls can run at 4× for up to 20 seconds total per watch page. If an ad or countdown continues, select YouTube’s highlighted Skip button when available. CineGlow also prunes ad payloads, dismisses enforcement backdrops and applies bundled network rules (`rules/adblock.json`).
+- **SponsorBlock** (opt-in) skips or fast-forwards community segments at 16× with Undo support. Chapter hints only show a “Possible sponsor” marker.
 
 YouTube changes its player and page layout regularly, so features that depend on those elements may need updates.
 
@@ -153,7 +157,7 @@ The manifest declares Chrome 111 as the minimum version. Individual media and re
 ## Verify & package
 
 1. Run `npm run lint`.
-2. Run `npm run package` with Git and Python 3.7+ to build `YouTube-CineGlow-v3.0.1.zip` from tracked working files. Existing archives are preserved.
+2. Run `npm run package` with Git and Python 3.7+ to build `YouTube-CineGlow-v3.1.0.zip` from tracked working files. Existing archives are preserved.
 3. Run `npm run verify:package` to compare every archived file with the checkout. For a new release, independently verify the SHA-256 and record it in the adjacent `.zip.sha256` file.
 4. Run `npm test`, `npm run eval:hide-ai`, `npm run check:size` and `npm run test:e2e`.
 5. Use `npm run test:local` to launch the unpacked extension in an isolated Chrome profile.

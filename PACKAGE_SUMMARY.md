@@ -1,9 +1,8 @@
-# Chrome Web Store Package Summary — CineGlow Pro for YouTube v3.0.1
+# Chrome Web Store Package Summary — CineGlow Pro for YouTube v3.1.0
 
-- Release candidate `3.0.1` (Manifest V3)
-- [YouTube-CineGlow-v3.0.1.zip](YouTube-CineGlow-v3.0.1.zip)
-- 396591 bytes, 46 files
-- [SHA-256 checksum](YouTube-CineGlow-v3.0.1.zip.sha256)
+- Release candidate `3.1.0` (Manifest V3)
+- [YouTube-CineGlow-v3.1.0.zip](YouTube-CineGlow-v3.1.0.zip)
+- [SHA-256 checksum](YouTube-CineGlow-v3.1.0.zip.sha256)
 
 ---
 
@@ -14,7 +13,7 @@
 |---|---|---|
 | **Extension Name** | `CineGlow Pro for YouTube` | Max 45 chars (Current: 24 chars) |
 | **Short Name** | `CineGlow Pro` | Max 12 chars (Current: 12 chars) |
-| **Version** | `3.0.1` | Matches `manifest.json` & `package.json` |
+| **Version** | `3.1.0` | Matches `manifest.json` & `package.json` |
 | **Category** | `Photos` / `Accessibility` | Single primary category |
 | **Primary Language** | `English` | |
 
@@ -35,11 +34,12 @@ Customise YouTube viewing with ambient lighting and related playback, audio, dis
 
 ---
 
-## 2. Release notes for v3.0.1
+## 2. Release notes for v3.1.0
 
-- CineGlow respects your ad-blocking settings and restores mute and speed after consecutive ads.
-- Audio stays connected when you switch to or from the miniplayer.
-- SponsorBlock ignores stale timestamps and marks possible sponsors even when chapters load late. Chapter hints never trigger a skip or speed change.
+- ScreenX draws only when it needs to update the glow.
+- New installs start with Classic glow. Playback changes and extra layout options are opt-in.
+- The popup shows whether CineGlow is active on the current tab.
+- Video quality changes apply to the current player. CineGlow restores the previous theme when you leave a watch page.
 
 ---
 

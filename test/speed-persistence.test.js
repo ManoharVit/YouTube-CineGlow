@@ -524,6 +524,7 @@ describe('Speed Button & Playback Speed Persistence Across Navigation', () => {
 
   for (const [input, rate] of [['shortcut', 1.75], ['speed menu', 1.5], ['preset', 1.5], ['2x key', 2]]) {
     test(`a confirmed ${input} change during an ad survives the return to content`, async () => {
+      await chrome.storage.sync.set({ adblockEnabled: true });
       new Function(fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8'))();
       loadSpeedButton();
       window.CineGlowSpeed.setPlaybackSpeed(1.25);

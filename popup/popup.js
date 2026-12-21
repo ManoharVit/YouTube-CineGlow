@@ -49,7 +49,13 @@ function syncScreenXLock(isScreenX) {
   const glowSec = document.getElementById('glowSection');
   if (glowSec) glowSec.classList.toggle('screenx-locked', locked);
   const lockNote = document.getElementById('screenXLockNote');
-  if (lockNote) lockNote.hidden = !locked;
+  if (lockNote) {
+    lockNote.textContent = locked
+      ? 'ScreenX uses a fixed glow profile. Classic restores your saved tuning.'
+      : 'Classic uses your saved glow settings.';
+  }
+  const classicButton = document.getElementById('useClassicGlow');
+  if (classicButton) classicButton.hidden = !locked;
   if (glowPresetBtns) {
     glowPresetBtns.forEach((btn) => {
       if (!btn) return;
@@ -296,6 +302,12 @@ function cancelPendingWrites(keys) {
   }
 }
 
+function popupResetDefaults() {
+  const freshDefaults = typeof CINEGLOW_FRESH_INSTALL_DEFAULTS === 'undefined'
+    ? {} : CINEGLOW_FRESH_INSTALL_DEFAULTS;
+  return { ...AURA_DEFAULTS, ...freshDefaults };
+}
+
 async function resetSectionKeys(keys) {
   cancelPendingWrites(keys);
   let current = { ...AURA_DEFAULTS };
@@ -304,9 +316,10 @@ async function resetSectionKeys(keys) {
   } catch (err) {
     console.warn('[CineGlow Popup] Error reading current storage during reset:', err);
   }
+  const defaults = popupResetDefaults();
   const partial = {};
   for (const k of keys) {
-    partial[k] = AURA_DEFAULTS[k];
+    partial[k] = defaults[k];
   }
   const managedPartial = applyManagedOverrides(partial);
   const merged = applyManagedOverrides({ ...current, ...managedPartial });
@@ -331,10 +344,45 @@ function formatSpeedDisplay(rate) {
   return `${rounded.toFixed(2)}×`;
 }
 
+let tabStatus = null;
+let checkingTabStatus = false;
+
+async function reloadCheckedYouTubeTab() {
+  const expected = tabStatus;
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!expected?.supported || !isSupportedYouTubeTab(activeTab) ||
+      activeTab.id !== expected.id || activeTab.url !== expected.url) return false;
+  await chrome.tabs.reload(activeTab.id);
+  return true;
+}
+
+function isSupportedYouTubeTab(tab) {
+  if (!Number.isInteger(tab?.id) || tab.id < 0 || !tab.url) return false;
+  try {
+    const url = new URL(tab.url);
+    const host = url.hostname;
+    return ['http:', 'https:'].includes(url.protocol) &&
+      (host === 'youtube.com' || host.endsWith('.youtube.com')) &&
+      !['studio.youtube.com', 'accounts.youtube.com', 'consent.youtube.com'].includes(host);
+  } catch (_) {
+    return false;
+  }
+}
+
 function updateMasterStatus(enabled) {
+  if (enabledEl?.disabled) return;
+  const active = Boolean(enabled && tabStatus?.active);
+  const reloadPending = document.getElementById('codecReloadNote')?.hidden === false;
   if (masterStatusTag) {
-    masterStatusTag.textContent = enabled ? 'ACTIVE' : 'OFF';
-    masterStatusTag.classList.toggle('disabled', !enabled);
+    masterStatusTag.textContent = !tabStatus ? 'CHECKING' :
+      !tabStatus.supported ? 'UNSUPPORTED TAB' :
+      !tabStatus.responding || reloadPending ? 'RELOAD REQUIRED' :
+      !enabled ? 'OFF' : active ? 'ACTIVE' : 'ENABLED';
+    masterStatusTag.classList.toggle('disabled', !active);
+  }
+  for (const id of ['reloadTabBtn', 'codecReloadBtn']) {
+    const button = document.getElementById(id);
+    if (button) button.disabled = !tabStatus?.supported;
   }
 }
 
@@ -576,35 +624,39 @@ function applyEdgeTheme(payload) {
 }
 
 function syncLiveEdgeColors() {
+  if (checkingTabStatus || enabledEl?.disabled) return;
+  checkingTabStatus = true;
+  function finish(tab, response = null) {
+    checkingTabStatus = false;
+    if (enabledEl?.disabled) return;
+    tabStatus = {
+      id: tab?.id,
+      url: tab?.url,
+      supported: isSupportedYouTubeTab(tab),
+      responding: typeof response?.active === 'boolean',
+      active: response?.active === true
+    };
+    updateMasterStatus(enabledEl?.checked);
+    applyEdgeTheme(response);
+  }
   if (typeof chrome === 'undefined' || !chrome.tabs?.query || !chrome.tabs?.sendMessage) {
-    applyEdgeTheme(null);
+    finish(null);
     return;
   }
   try {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      if (chrome.runtime?.lastError || !tabs?.[0]?.id) {
-        applyEdgeTheme(null);
-        return;
-      }
-      const tab = tabs[0];
-      if (!tab.url || !tab.url.includes('youtube.com')) {
-        applyEdgeTheme(null);
-        return;
-      }
+      const tab = chrome.runtime?.lastError ? null : tabs?.[0];
+      if (!isSupportedYouTubeTab(tab)) return finish(null);
       try {
-        chrome.tabs.sendMessage(tab.id, { type: 'AURA_GET_EDGE_COLORS' }, (res) => {
-          if (chrome.runtime?.lastError || !res) {
-            applyEdgeTheme(null);
-            return;
-          }
-          applyEdgeTheme(res);
+        chrome.tabs.sendMessage(tab.id, { type: 'AURA_GET_EDGE_COLORS' }, (response) => {
+          finish(tab, chrome.runtime?.lastError ? null : response);
         });
       } catch (_) {
-        applyEdgeTheme(null);
+        finish(tab);
       }
     });
   } catch (_) {
-    applyEdgeTheme(null);
+    finish(null);
   }
 }
 
@@ -660,9 +712,28 @@ async function init() {
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'sync') {
+      if (changes.enabled && enabledEl) {
+        enabledEl.checked = Boolean(changes.enabled.newValue ?? AURA_DEFAULTS.enabled);
+        updateMasterStatus(enabledEl.checked);
+      }
+      const freshInstallControls = {
+        adblockEnabled: adblockEnabledEl,
+        sponsorBlockEnabled: sponsorBlockEnabledEl,
+        hideInTheater: hideInTheaterEl,
+        hideScrollbar: hideScrollbarEl,
+        removeBlackBars: removeBlackBarsEl,
+        hideEndCards: hideEndCardsEl,
+        audioReactive: audioReactiveEl
+      };
+      for (const [key, control] of Object.entries(freshInstallControls)) {
+        if (!control || !changes[key]) continue;
+        control.checked = Boolean(applyManagedOverrides({
+          [key]: changes[key].newValue ?? AURA_DEFAULTS[key]
+        })[key]);
+      }
       if (changes.screenXMode && screenXModeEl) {
-        screenXModeEl.checked = Boolean(changes.screenXMode.newValue);
-        syncScreenXLock(Boolean(changes.screenXMode.newValue));
+        screenXModeEl.checked = Boolean(changes.screenXMode.newValue ?? AURA_DEFAULTS.screenXMode);
+        syncScreenXLock(screenXModeEl.checked);
       }
       if (changes.lightsOut && lightsOutEl) {
         lightsOutEl.checked = Boolean(changes.lightsOut.newValue);
@@ -795,16 +866,17 @@ async function init() {
 
   async function triggerActiveTabReload(btn, hideNoteEl) {
     try {
-      const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (activeTab?.id) {
-        await chrome.tabs.reload(activeTab.id);
+      if (await reloadCheckedYouTubeTab()) {
         const origText = btn.textContent;
         btn.textContent = 'Reloaded!';
         const timer = setTimeout(() => {
           btn.textContent = origText;
           if (hideNoteEl) hideNoteEl.hidden = true;
+          syncLiveEdgeColors();
         }, 1200);
         if (typeof timer?.unref === 'function') timer.unref();
+      } else {
+        syncLiveEdgeColors();
       }
     } catch (_) {}
   }
@@ -920,6 +992,7 @@ async function init() {
   preferredQualityEl.addEventListener('change', () => save({ preferredQuality: preferredQualityEl.value }));
   const showCodecReloadPrompt = () => {
     if (codecReloadNoteEl) codecReloadNoteEl.hidden = false;
+    updateMasterStatus(enabledEl.checked);
   };
   blockAV1El.addEventListener('change', () => {
     showCodecReloadPrompt();
@@ -938,9 +1011,16 @@ async function init() {
     save({ block60fps: block60fpsEl.checked });
   });
   audioReactiveEl.addEventListener('change', () => save({ audioReactive: audioReactiveEl.checked }));
-  screenXModeEl?.addEventListener('change', () => {
-    syncScreenXLock(screenXModeEl.checked);
-    save({ screenXMode: screenXModeEl.checked });
+  function selectGlowProfile(useScreenX) {
+    if (!screenXModeEl) return;
+    screenXModeEl.checked = useScreenX;
+    syncScreenXLock(useScreenX);
+    save({ screenXMode: useScreenX });
+  }
+  screenXModeEl?.addEventListener('change', () => selectGlowProfile(screenXModeEl.checked));
+  document.getElementById('useClassicGlow')?.addEventListener('click', () => {
+    selectGlowProfile(false);
+    screenXModeEl?.focus();
   });
   lightsOutEl.addEventListener('change', () => save({ lightsOut: lightsOutEl.checked }));
 
@@ -1038,7 +1118,7 @@ async function init() {
 
   resetEl?.addEventListener('click', async () => {
     cancelPendingWrites();
-    const syncDefaults = applyManagedOverrides({ ...AURA_DEFAULTS });
+    const syncDefaults = applyManagedOverrides(popupResetDefaults());
     render(syncDefaults);
     await save(syncDefaults);
   });

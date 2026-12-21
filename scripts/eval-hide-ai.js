@@ -178,11 +178,11 @@ function evaluateCase(testCase) {
     videoDetails: { videoId: testCase.videoId }
   };
 
-  const feedCards = [];
+  const feedRoot = new MockElement('body');
   if (testCase.feedCardData) {
     const card = new MockElement('ytd-rich-item-renderer');
     card.data = testCase.feedCardData;
-    feedCards.push(card);
+    feedRoot.appendChild(card);
   }
 
   const mwWindow = {
@@ -207,7 +207,7 @@ function evaluateCase(testCase) {
     removeEventListener: () => {},
     getElementById: (id) => (id === 'movie_player' ? player : null),
     querySelector: (sel) => (sel === 'ytd-watch-flexy' ? flexy : null),
-    querySelectorAll: () => feedCards
+    querySelectorAll: selector => feedRoot.querySelectorAll(selector)
   };
 
   vm.runInNewContext(MAIN_WORLD_CODE, {
@@ -225,6 +225,12 @@ function evaluateCase(testCase) {
   if (!handler) {
     throw new Error('handleAiDisclosureMessage listener not registered in content/main-world.js');
   }
+
+  handler.fn({
+    source: mwWindow,
+    origin: mwWindow.location.origin,
+    data: { type: 'CINEGLOW_SET_HIDE_AI_STATE', enabled: true }
+  });
 
   if (isWatch) {
     handler.fn({

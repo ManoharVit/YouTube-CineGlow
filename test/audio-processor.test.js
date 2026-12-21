@@ -37,15 +37,16 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     globalThis.chrome = originalChrome;
   });
 
-  function loadAudioProcessor() {
+  async function loadAudioProcessor() {
     const code = fs.readFileSync(path.join(__dirname, '../content/audio-processor.js'), 'utf8');
     const fn = new Function(code);
     fn();
+    await Promise.resolve();
   }
 
   test('FP-6.1: only instantiates AudioContext and mediaElementSource when at least one audio DSP feature is enabled', async () => {
     const video = new MockVideoElement();
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     // 1. When all DSP features are disabled (default), AudioContext must NOT be instantiated
     globalThis.window.CineGlowPlayer.video = video;
@@ -66,10 +67,115 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(video.cineGlowAudioAttached, true);
   });
 
-  test('DynamicsCompressorNode is configured with studio normalization parameters', () => {
+  test('waits for saved preferences before capturing audio on a watch page', async () => {
+    globalThis.AURA_DEFAULTS = { audioNormalizer: true };
+    let resolveSettings;
+    chrome.storage.sync.get = () => new Promise(resolve => { resolveSettings = resolve; });
+    const loading = loadAudioProcessor();
+    const video = new MockVideoElement();
+
+    selectVideo(video);
+    assert.equal(window.CineGlowAudioCtx, undefined);
+    assert.equal(window.CineGlowAudioGetVideoSource(video), undefined);
+    resolveSettings({ audioNormalizer: false, audioReactive: false });
+    await loading;
+
+    assert.equal(window.CineGlowAudioCtx, undefined);
+    assert.equal(window.CineGlowAudioGetVideoSource(video), undefined);
+  });
+
+  test('uses settings changes received during the initial preference read', async () => {
+    let resolveSettings;
+    chrome.storage.sync.get = () => new Promise(resolve => { resolveSettings = resolve; });
+    const loading = loadAudioProcessor();
+    const video = new MockVideoElement();
+    selectVideo(video);
+
+    setBassBoost(5);
+    assert.equal(window.CineGlowAudioCtx, undefined);
+
+    resolveSettings({ bassBoost: 0 });
+    await loading;
+    assert.equal(window.CineGlowAudioGetActiveSource(), window.CineGlowAudioGetVideoSource(video));
+    assert.equal(window.CineGlowAudioCtx.filterNodes[0].gain.value, 5);
+  });
+
+  test('requires enabled Classic glow or an audio effect before starting a graph', async () => {
+    env.chrome.storage.sync._data = { enabled: true, screenXMode: true, audioReactive: true };
+    await loadAudioProcessor();
+    const video = new MockVideoElement();
+    selectVideo(video);
+
+    assert.equal(window.CineGlowAudioCtx, undefined, 'ScreenX does not use reactive audio');
+    changeSettings({ enabled: false, screenXMode: false });
+    assert.equal(window.CineGlowAudioCtx, undefined, 'Disabled Classic glow does not use reactive audio');
+
+    changeSettings({ enabled: true });
+    const ctx = window.CineGlowAudioCtx;
+    const source = window.CineGlowAudioGetVideoSource(video);
+    assert.deepEqual(source.connections, [ctx.destination, window.CineGlowAudioAnalyser]);
+
+    const tap = ctx.createGain();
+    const unregister = window.CineGlowAudioRegisterTap(tap);
+    changeSettings({ screenXMode: true });
+    assert.deepEqual(source.connections, [ctx.destination, tap], 'Stopping reactive glow keeps audio and recording connected');
+
+    setBassBoost(5);
+    assert.equal(window.CineGlowAudioGetVideoSource(video), source);
+    assert.deepEqual(window.CineGlowAudioOutputNode.connections, [ctx.destination, tap]);
+    changeSettings({ screenXMode: false });
+    assert.deepEqual(window.CineGlowAudioOutputNode.connections, [ctx.destination, tap, window.CineGlowAudioAnalyser]);
+    unregister();
+    assert.deepEqual(window.CineGlowAudioOutputNode.connections, [ctx.destination, window.CineGlowAudioAnalyser]);
+  });
+
+  test('releases inactive resume listeners across 100 player switches', async () => {
+    globalThis.AURA_DEFAULTS = { audioNormalizer: true };
+    await loadAudioProcessor();
+    const pool = Array.from({ length: 16 }, () => new MockVideoElement());
+    let previous = pool[0];
+    selectVideo(previous);
+    const ctx = window.CineGlowAudioCtx;
+
+    for (let i = 0; i < 100; i++) {
+      const next = pool[(i + 1) % pool.length];
+      selectVideo(next);
+      ctx.state = 'suspended';
+      previous.dispatchEvent(new Event('playing'));
+      assert.equal(ctx.state, 'suspended', 'Inactive elements cannot resume the graph');
+      assert.equal(previous._cineGlowResumeAttached, false);
+      next.dispatchEvent(new Event('playing'));
+      assert.equal(ctx.state, 'running', 'The active element can still resume the graph');
+      previous = next;
+    }
+
+    selectVideo(null);
+    assert.equal(previous._cineGlowResumeAttached, false);
+    assert.equal(window.CineGlowAudioGetActiveSource(), null);
+  });
+
+  test('bounds capture across 100 distinct videos and reuses the first source', async () => {
+    globalThis.AURA_DEFAULTS = { audioNormalizer: true };
+    await loadAudioProcessor();
+    for (let n = 0; n < 100; n++) {
+      selectVideo(Object.assign(new MockVideoElement(), { paused: true, readyState: 0 }));
+    }
+    assert.equal(window.CineGlowAudioGetActiveSource(), null);
+    const videos = Array.from({ length: 100 }, () => new MockVideoElement());
+    videos.forEach(selectVideo);
+    assert.equal(videos.filter(window.CineGlowAudioGetVideoSource).length, 16);
+    assert.equal(window.CineGlowAudioGetActiveSource(), null);
+    assert.equal(videos.at(-1)._hasMediaElementSource, undefined);
+    const first = window.CineGlowAudioGetVideoSource(videos[0]);
+    selectVideo(videos[0]);
+    assert.ok(first);
+    assert.equal(window.CineGlowAudioGetActiveSource(), first);
+  });
+
+  test('DynamicsCompressorNode is configured with studio normalization parameters', async () => {
     globalThis.AURA_DEFAULTS = { bassBoost: 1 };
     const video = new MockVideoElement();
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     globalThis.window.CineGlowPlayer.video = video;
     globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
@@ -89,10 +195,10 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(limiterComp.ratio.value, 20, 'Limiter ratio must be 20:1');
   });
 
-  test('crossfades dry and wet gains when audioNormalizer setting changes', () => {
+  test('crossfades dry and wet gains when audioNormalizer setting changes', async () => {
     globalThis.AURA_DEFAULTS = { bassBoost: 1 };
     const video = new MockVideoElement();
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     globalThis.window.CineGlowPlayer.video = video;
     globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
@@ -126,10 +232,10 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(compressedWet.gain.value, 0, 'Wet gain should return to 0 when normalizer is OFF');
   });
 
-  test('configures dedicated Bass and Vocal biquad filters with proper frequency and clamping', () => {
+  test('configures dedicated Bass and Vocal biquad filters with proper frequency and clamping', async () => {
     globalThis.AURA_DEFAULTS = { bassBoost: 1 };
     const video = new MockVideoElement();
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     globalThis.window.CineGlowPlayer.video = video;
     globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
@@ -159,10 +265,10 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(vocalFilter.gain.value, 12, 'Vocal boost must be clamped to +12 dB maximum');
   });
 
-  test('configures 5-Band Equalizer frequencies and handles decibel changes', () => {
+  test('configures 5-Band Equalizer frequencies and handles decibel changes', async () => {
     globalThis.AURA_DEFAULTS = { bassBoost: 1 };
     const video = new MockVideoElement();
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     globalThis.window.CineGlowPlayer.video = video;
     globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
@@ -208,10 +314,10 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(eq12000.gain.value, 4);
   });
 
-  test('resumes suspended AudioContext on user interaction to comply with autoplay policy', () => {
+  test('resumes suspended AudioContext on user interaction to comply with autoplay policy', async () => {
     globalThis.AURA_DEFAULTS = { bassBoost: 1 };
     const video = new MockVideoElement();
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     globalThis.window.CineGlowPlayer.video = video;
     globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
@@ -244,8 +350,8 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(ctx.state, 'running', 'AudioContext must resume on window click event');
   });
 
-  test('FP-6.4: computeEffectiveGain preserves master volume gain without broadband headroom attenuation under high EQ and bass boost', () => {
-    loadAudioProcessor();
+  test('FP-6.4: computeEffectiveGain preserves master volume gain without broadband headroom attenuation under high EQ and bass boost', async () => {
+    await loadAudioProcessor();
     const computeGain = globalThis.window.CineGlowAudioComputeEffectiveGain;
     assert.ok(typeof computeGain === 'function', 'computeEffectiveGain should be exposed for testing');
 
@@ -278,11 +384,11 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(gainAt300WithBoost, 3.0, `Effective gain at 300% volume with +27 dB boost must remain 3.0 (un-attenuated), got ${gainAt300WithBoost}`);
   });
 
-  test('retains and reconnects existing source node when switching video A -> B -> A', () => {
+  test('retains and reconnects existing source node when switching video A -> B -> A', async () => {
     globalThis.AURA_DEFAULTS = { bassBoost: 1 };
     const videoA = new MockVideoElement();
     const videoB = new MockVideoElement();
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     // 1. Attach Video A
     globalThis.window.CineGlowPlayer.video = videoA;
@@ -315,27 +421,32 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.ok(sourceA.connections.length > 0, 'Source A must be reconnected to the DSP graph');
   });
 
-  test('watch → miniplayer → watch keeps one audible source', () => {
+  test('watch → miniplayer → watch keeps one audible source', async () => {
     globalThis.AURA_DEFAULTS = { audioReactive: true };
     const pm = window.CineGlowPlayer;
     pm.video = new MockVideoElement();
     pm.video.paused = false;
     pm.isWatchPage = true;
-    loadAudioProcessor();
+    await loadAudioProcessor();
     const source = window.CineGlowAudioGetActiveSource();
+    const tap = window.CineGlowAudioCtx.createGain();
+    const unregister = window.CineGlowAudioRegisterTap(tap);
     for (const watch of [false, false, true]) {
       pm.isWatchPage = watch;
       pm.isMiniplayer = !watch;
       pm.dispatchEvent(new CustomEvent('state-change'));
       assert.equal(window.CineGlowAudioGetActiveSource(), source);
       assert.equal(source.connections.filter(n => n === window.CineGlowAudioCtx.destination).length, 1);
+      assert.equal(source.connections.includes(window.CineGlowAudioAnalyser), watch);
+      assert.equal(source.connections.filter(n => n === tap).length, 1);
     }
+    unregister();
   });
 
-  test('disconnects active audio source when video element is unmounted (player video becomes null)', () => {
+  test('disconnects active audio source when video element is unmounted (player video becomes null)', async () => {
     globalThis.AURA_DEFAULTS = { bassBoost: 1 };
     const video = new MockVideoElement();
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     // Attach video
     globalThis.window.CineGlowPlayer.video = video;
@@ -354,10 +465,10 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(source.connections.length, 0, 'Source must be disconnected when video is unmounted');
   });
 
-  test('FP-6.2: adds makeup gain node (+3.0 dB to +4.5 dB) on compressor wet path to compensate soft compression without loud blast', () => {
+  test('FP-6.2: adds makeup gain node (+3.0 dB to +4.5 dB) on compressor wet path to compensate soft compression without loud blast', async () => {
     globalThis.AURA_DEFAULTS = { audioNormalizer: true };
     const video = new MockVideoElement();
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     globalThis.window.CineGlowPlayer.video = video;
     globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
@@ -373,10 +484,10 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.ok(makeupGain.gain.value <= Math.pow(10, 4.5 / 20), 'Makeup gain must not exceed +4.5 dB');
   });
 
-  test('FP-6.3: teardownKillSwitch bypasses DSP without calling audioCtx.close(), connecting source to destination', () => {
+  test('FP-6.3: teardownKillSwitch bypasses DSP without calling audioCtx.close(), connecting source to destination', async () => {
     globalThis.AURA_DEFAULTS = { audioNormalizer: true, audioBoost: 120 };
     const video = new MockVideoElement();
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     globalThis.window.CineGlowPlayer.video = video;
     globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
@@ -411,15 +522,19 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
   }
 
-  function setBassBoost(value) {
+  function changeSettings(items) {
+    const changes = Object.fromEntries(Object.entries(items).map(([key, newValue]) => [key, { newValue }]));
     for (const listener of env.chrome.storage.onChanged._listeners) {
-      listener({ bassBoost: { newValue: value } }, 'sync');
+      listener(changes, 'sync');
     }
   }
 
+  function setBassBoost(value) {
+    changeSettings({ bassBoost: value });
+  }
+
   test('disabling the last audio effect immediately bypasses DSP and re-enabling reconnects it', async () => {
-    loadAudioProcessor();
-    await Promise.resolve();
+    await loadAudioProcessor();
     const video = new MockVideoElement();
     selectVideo(video);
     setBassBoost(5);
@@ -440,8 +555,7 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
   });
 
   test('disabled DSP reconnects the correct existing source when returning to an earlier video', async () => {
-    loadAudioProcessor();
-    await Promise.resolve();
+    await loadAudioProcessor();
     const videoA = new MockVideoElement();
     const videoB = new MockVideoElement();
     selectVideo(videoA);
@@ -459,8 +573,7 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
   });
 
   test('a new video remains native while DSP is disabled and receives its own source on re-enable', async () => {
-    loadAudioProcessor();
-    await Promise.resolve();
+    await loadAudioProcessor();
     const videoA = new MockVideoElement();
     const videoB = new MockVideoElement();
     selectVideo(videoA);
@@ -481,10 +594,10 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.ok(sourceB.connections.length > 0);
   });
 
-  test('audioNormalizer: false + audioReactive: true preserves analyser bypass without compressor routing', () => {
+  test('audioNormalizer: false + audioReactive: true preserves analyser bypass without compressor routing', async () => {
     globalThis.AURA_DEFAULTS = { audioNormalizer: false, audioReactive: true };
     const video = new MockVideoElement();
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     globalThis.window.CineGlowPlayer.isWatchPage = true;
     globalThis.window.CineGlowPlayer.video = video;
@@ -499,11 +612,11 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(source.connections.includes(ctx.compressorNodes[0]), false, 'Must skip compressor node when DSP effects are off');
   });
 
-  test('skips createMediaElementSource for DRM-protected mediaKeys and non-watch pages', () => {
+  test('skips createMediaElementSource for DRM-protected mediaKeys and non-watch pages', async () => {
     globalThis.AURA_DEFAULTS = { audioNormalizer: true };
     const drmVideo = new MockVideoElement();
     drmVideo.mediaKeys = { keySystem: 'com.widevine.alpha' };
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     globalThis.window.CineGlowPlayer.isWatchPage = false;
     const previewVideo = new MockVideoElement();
@@ -517,11 +630,11 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(globalThis.window.CineGlowAudioGetVideoSource(drmVideo), undefined, 'Must not attach Web Audio source to DRM video');
   });
 
-  test('teardownKillSwitch resumes suspended AudioContext and detaches listeners from all attached videos', () => {
+  test('teardownKillSwitch resumes suspended AudioContext and detaches listeners from all attached videos', async () => {
     globalThis.AURA_DEFAULTS = { audioNormalizer: true };
     const videoA = new MockVideoElement();
     const videoB = new MockVideoElement();
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     globalThis.window.CineGlowPlayer.video = videoA;
     globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
@@ -537,12 +650,12 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(videoB._cineGlowResumeAttached, false, 'Active video B must be cleaned up on teardown');
   });
 
-  test('player volume compensation scales compressor input inversely and tracks volumechange without overriding slider', () => {
+  test('player volume compensation scales compressor input inversely and tracks volumechange without overriding slider', async () => {
     globalThis.AURA_DEFAULTS = { audioNormalizer: true };
     const video = new MockVideoElement();
     video.volume = 0.25;
     video.muted = false;
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     globalThis.window.CineGlowPlayer.video = video;
     globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
@@ -571,11 +684,11 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(compressedGain.gain.value, 0, 'Muted video must zero compressedGain wet output');
   });
 
-  test('disabling audioNormalizer with EQ active zeroes compressedGain and resets preCompressorGain to unity', () => {
+  test('disabling audioNormalizer with EQ active zeroes compressedGain and resets preCompressorGain to unity', async () => {
     globalThis.AURA_DEFAULTS = { audioNormalizer: false, bassBoost: 5 };
     const video = new MockVideoElement();
     video.volume = 0.25;
-    loadAudioProcessor();
+    await loadAudioProcessor();
 
     globalThis.window.CineGlowPlayer.video = video;
     globalThis.window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));

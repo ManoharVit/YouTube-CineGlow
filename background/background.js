@@ -3,7 +3,7 @@
 
 if (typeof importScripts === 'function') {
   try {
-    importScripts('/shared/network-backoff.js');
+    importScripts('/shared/network-backoff.js', '/shared/defaults.js');
   } catch (err) {
     console.error('[Aura] Failed to import network-backoff:', err);
   }
@@ -90,7 +90,7 @@ function setAdblockRulesetEnabled(enable) {
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'sync' && 'adblockEnabled' in changes) {
-    const userPref = changes.adblockEnabled.newValue ?? true;
+    const userPref = changes.adblockEnabled.newValue === true;
     return (async () => {
       await getPolicyState();
       const isEnabled = Boolean(userPref) && !policyState.adBlockPolicyDisabled && !policyState.killSwitchActive;
@@ -138,8 +138,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
             return;
           }
           try {
-            const { adblockEnabled = true } = await chrome.storage.sync.get('adblockEnabled');
-            if (adblockEnabled && !policyState.adBlockPolicyDisabled && !policyState.killSwitchActive) {
+            const { adblockEnabled = false } = await chrome.storage.sync.get('adblockEnabled');
+            if (adblockEnabled === true && !policyState.adBlockPolicyDisabled && !policyState.killSwitchActive) {
               await setAdblockRulesetEnabled(true);
             }
           } catch (err) {
@@ -255,8 +255,8 @@ async function deactivateKillSwitch(options = {}) {
     updateCodecBlockers();
   }
   try {
-    const { adblockEnabled = true } = await chrome.storage.sync.get('adblockEnabled');
-    if (adblockEnabled && !policyState.adBlockPolicyDisabled && !policyState.killSwitchActive) {
+    const { adblockEnabled = false } = await chrome.storage.sync.get('adblockEnabled');
+    if (adblockEnabled === true && !policyState.adBlockPolicyDisabled && !policyState.killSwitchActive) {
       await setAdblockRulesetEnabled(true);
     }
   } catch (_) {}
@@ -449,19 +449,62 @@ function setCachedAnnotation(cacheKey, xml) {
   });
 }
 
-async function readPossiblyGzippedText(resp) {
-  if (typeof resp.arrayBuffer !== 'function') {
-    return typeof resp.text === 'function' ? await resp.text() : '';
-  }
-  const bytes = new Uint8Array(await resp.arrayBuffer());
-  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b && typeof DecompressionStream === 'function') {
-    const decompressedStream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return await new Response(decompressedStream).text();
-  }
-  return new TextDecoder('utf-8').decode(bytes);
+const MAX_XML_BYTES = 1_000_000;
+
+function limitedBytes(stream) {
+  let size = 0;
+  return stream.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      size += chunk.byteLength;
+      if (size > MAX_XML_BYTES) throw new Error('Annotations too large');
+      controller.enqueue(chunk);
+    }
+  }));
 }
 
-async function authorizeApiMessage(sendResponse) {
+async function readPossiblyGzippedText(resp) {
+  if (!resp.body) return '';
+  let bytes = new Uint8Array(await new Response(limitedBytes(resp.body)).arrayBuffer());
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    const xml = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    bytes = await new Response(limitedBytes(xml)).arrayBuffer();
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error('Invalid annotation UTF-8');
+  }
+}
+
+const LOOKUP_KEYS = {
+  FETCH_SPONSOR_BLOCK: 'sponsorBlockEnabled',
+  FETCH_DISLIKES: 'returnDislikes',
+  FETCH_ANNOTATIONS: 'restoreAnnotations'
+};
+
+async function requireOptIn(type) {
+  const key = LOOKUP_KEYS[type];
+  const [prefs, managed, local] = await Promise.all([
+    chrome.storage.sync.get(key),
+    chrome.storage.managed?.get(['DisableThirdPartyAPIs', 'KillSwitch']),
+    chrome.storage.local?.get('auraKillSwitchActive')
+  ]);
+  if (prefs?.[key] !== true || managed?.DisableThirdPartyAPIs || managed?.KillSwitch ||
+      local?.auraKillSwitchActive || policyState.killSwitchActive || policyState.thirdPartyAPIsDisabled) {
+    throw new Error('Lookup disabled');
+  }
+}
+
+async function fetchLookup(type, url, options) {
+  const beforeAttempt = () => requireOptIn(type);
+  if (typeof fetchWithBackoff === 'function') {
+    return fetchWithBackoff(url, options, { beforeAttempt });
+  }
+  await beforeAttempt();
+  return fetch(url, options);
+}
+
+async function authorizeApiMessage(sendResponse, type) {
   const state = await getPolicyState();
   if (state.killSwitchActive) {
     sendResponse({
@@ -478,6 +521,7 @@ async function authorizeApiMessage(sendResponse) {
     });
     return null;
   }
+  await requireOptIn(type);
   return state;
 }
 
@@ -551,7 +595,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'FETCH_SPONSOR_BLOCK') {
     (async () => {
       try {
-        if (!(await authorizeApiMessage(sendResponse))) return;
+        if (!(await authorizeApiMessage(sendResponse, message.type))) return;
         const videoId = message.videoId;
         if (!videoId || typeof videoId !== 'string' || !VIDEO_ID_RE.test(videoId)) {
           sendResponse({ success: false, error: 'Invalid video ID' });
@@ -564,10 +608,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           ? filteredCategories
           : ['sponsor', 'selfpromo', 'interaction'];
         const url = `https://sponsor.ajay.app/api/skipSegments?videoID=${encodeURIComponent(videoId)}&categories=${encodeURIComponent(JSON.stringify(categories))}`;
-        const fetchFn = typeof fetchWithBackoff === 'function' ? fetchWithBackoff : fetch;
         const signal = createFetchSignal();
         const fetchOpts = signal ? { cache: 'no-cache', signal } : { cache: 'no-cache' };
-        const resp = await fetchFn(url, fetchOpts);
+        const resp = await fetchLookup(message.type, url, fetchOpts);
         if (resp.status === 404) {
           sendResponse({ success: true, segments: [] });
           return;
@@ -588,16 +631,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'FETCH_DISLIKES') {
     (async () => {
       try {
-        if (!(await authorizeApiMessage(sendResponse))) return;
+        if (!(await authorizeApiMessage(sendResponse, message.type))) return;
         const videoId = message.videoId;
         if (!videoId || typeof videoId !== 'string' || !VIDEO_ID_RE.test(videoId)) {
           sendResponse({ success: false, error: 'Invalid video ID' });
           return;
         }
-        const fetchFn = typeof fetchWithBackoff === 'function' ? fetchWithBackoff : fetch;
         const signal = createFetchSignal();
         const fetchOpts = signal ? { cache: 'no-cache', signal } : { cache: 'no-cache' };
-        const resp = await fetchFn(`https://returnyoutubedislikeapi.com/votes?videoId=${encodeURIComponent(videoId)}`, fetchOpts);
+        const resp = await fetchLookup(message.type, `https://returnyoutubedislikeapi.com/votes?videoId=${encodeURIComponent(videoId)}`, fetchOpts);
         if (!resp.ok) {
           sendResponse({ success: false, status: resp.status });
           return;
@@ -614,7 +656,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'FETCH_ANNOTATIONS') {
     (async () => {
       try {
-        if (!(await authorizeApiMessage(sendResponse))) return;
+        if (!(await authorizeApiMessage(sendResponse, message.type))) return;
         const videoId = message.videoId;
         if (!videoId || typeof videoId !== 'string' || !STRICT_YT_VIDEO_ID_RE.test(videoId)) {
           sendResponse({ success: false, error: 'Invalid video ID' });
@@ -622,7 +664,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         const cacheKey = `ar_${videoId}`;
         const cachedXml = await getCachedAnnotation(cacheKey);
-        if (cachedXml) {
+        if (typeof cachedXml === 'string' && cachedXml &&
+            new TextEncoder().encode(cachedXml).length <= MAX_XML_BYTES) {
+          await requireOptIn(message.type);
           sendResponse({ success: true, xml: cachedXml, cached: true });
           return;
         }
@@ -630,16 +674,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const dir = videoId[0] === '-' ? '-/ar-' : videoId[0];
         const url = `${GCS_BUCKET_BASE}/annotations/${dir}/${videoId.substring(0, 3)}/${videoId}.xml.gz`;
 
-        const fetchFn = typeof fetchWithBackoff === 'function' ? fetchWithBackoff : fetch;
         const signal = createFetchSignal();
-        const resp = signal ? await fetchFn(url, { signal }) : await fetchFn(url);
+        const resp = await fetchLookup(message.type, url, { signal });
         if (!resp.ok) {
           sendResponse({ success: false, status: resp.status });
           return;
         }
 
         const xml = await readPossiblyGzippedText(resp);
-        if (xml && xml.length < 1_000_000) {
+        await requireOptIn(message.type);
+        if (xml) {
           await setCachedAnnotation(cacheKey, xml);
         }
         sendResponse({ success: true, xml, cached: false });
@@ -686,11 +730,12 @@ async function ensurePolicySyncAlarm() {
 async function applyStoredAdblockAndCodecs() {
   try {
     if (policyState.killSwitchActive) return;
-    const { adblockEnabled = true } = await chrome.storage.sync.get('adblockEnabled');
-    const shouldEnable = Boolean(adblockEnabled) && !policyState.adBlockPolicyDisabled && !policyState.killSwitchActive;
+    const { adblockEnabled = false } = await chrome.storage.sync.get('adblockEnabled');
+    const shouldEnable = adblockEnabled === true && !policyState.adBlockPolicyDisabled && !policyState.killSwitchActive;
     await setAdblockRulesetEnabled(shouldEnable);
     await updateCodecBlockers();
   } catch (err) {
+    await setAdblockRulesetEnabled(false);
     console.error('[Aura] Failed to sync startup settings:', err);
   }
 }
@@ -704,7 +749,31 @@ if (chrome.alarms) {
   });
 }
 
-chrome.runtime.onInstalled?.addListener(async () => {
+async function initializeInstallPreferences(reason) {
+  if (reason !== 'install' && reason !== 'update') return;
+  if (typeof CINEGLOW_FRESH_INSTALL_DEFAULTS === 'undefined') return;
+  const defaults = CINEGLOW_FRESH_INSTALL_DEFAULTS;
+  const stored = await chrome.storage.sync.get([...Object.keys(defaults), ...CINEGLOW_CUSTOM_GLOW_KEYS]);
+  const missing = {};
+  if (reason === 'install') {
+    for (const [key, value] of Object.entries(defaults)) {
+      if (stored[key] === undefined) missing[key] = value;
+    }
+  } else if (stored.screenXMode === undefined && CINEGLOW_CUSTOM_GLOW_KEYS.some(key =>
+    Number.isFinite(stored[key]) && stored[key] !== AURA_DEFAULTS[key]
+  )) {
+    // An implicit ScreenX profile must not mask saved Classic tuning.
+    missing.screenXMode = false;
+  }
+  if (Object.keys(missing).length) await chrome.storage.sync.set(missing);
+}
+
+chrome.runtime.onInstalled?.addListener(async ({ reason } = {}) => {
+  try {
+    await initializeInstallPreferences(reason);
+  } catch (err) {
+    console.error('[Aura] Failed to initialize install preferences:', err);
+  }
   try {
     await ensurePolicySyncAlarm();
     const killed = await syncPolicies();

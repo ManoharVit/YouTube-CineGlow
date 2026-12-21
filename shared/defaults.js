@@ -4,8 +4,8 @@
  */
 var AURA_DEFAULTS = Object.freeze({
   enabled: true,
-  adblockEnabled: true,
-  sponsorBlockEnabled: true,
+  adblockEnabled: false,
+  sponsorBlockEnabled: false,
   sponsorBlockMode: 'skip',      // 'skip' | 'fastforward'
   sponsorBlockCategories: Object.freeze(['sponsor', 'selfpromo', 'interaction']),
   sponsorBlockNotice: true,
@@ -62,6 +62,21 @@ var AURA_DEFAULTS = Object.freeze({
   restoreAnnotations: false, // restore classic YouTube video annotations
   hideEndCards: true     // hide video end cards, suggestions & subscribe overlays by default
 });
+
+const CINEGLOW_FRESH_INSTALL_DEFAULTS = Object.freeze({
+  adblockEnabled: false,
+  sponsorBlockEnabled: false,
+  hideInTheater: false,
+  hideScrollbar: false,
+  removeBlackBars: false,
+  hideEndCards: false,
+  audioReactive: false,
+  screenXMode: false
+});
+
+const CINEGLOW_CUSTOM_GLOW_KEYS = Object.freeze([
+  'opacity', 'spread', 'smoothness', 'blur', 'saturation', 'contrast', 'brightness'
+]);
 
 if (typeof globalThis !== 'undefined') {
   globalThis.AURA_DEFAULTS = AURA_DEFAULTS;

@@ -634,6 +634,7 @@ describe('Network Backoff & Emergency Kill-Switch Suite', () => {
     });
 
     test('rejects runtime messages from excluded YouTube subdomains and invalid SponsorBlock/Dislike inputs', async () => {
+      await env.chrome.storage.sync.set({ sponsorBlockEnabled: true });
       globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => [] });
       const bgCode = fs.readFileSync(path.join(__dirname, '../background/background.js'), 'utf8');
       new Function(bgCode)();

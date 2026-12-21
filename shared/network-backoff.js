@@ -108,6 +108,7 @@
         throw options.signal.reason || new DOMException('The operation was aborted.', 'AbortError');
       }
 
+      if (config.beforeAttempt) await config.beforeAttempt();
       let response = null;
       let networkError = null;
 

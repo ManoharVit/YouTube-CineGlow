@@ -1,6 +1,14 @@
 .agents/
 .DS_Store
 *.log
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
 *.pyc
 __pycache__/
 edit_notes.md

@@ -453,10 +453,9 @@ html.aura-adblock :is(
   pointer-events: none !important;
 }
 
-/* Highlight YouTube's own Skip button during a timed ad interstitial. */
-html.aura-adblock #movie_player.ad-showing
-  .ytp-video-interstitial-buttoned-centered-layout:has(.ytp-timed-pie-countdown)
-  > button.ytp-skip-ad-button:enabled:not([aria-disabled="true"]):not(:focus-visible) {
+/* Keep YouTube's own Skip button easy to find during playback and countdowns. */
+html.aura-adblock #movie_player:is(.ad-showing, .ad-interrupting)
+  button:is(.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button):enabled:not([aria-disabled="true"]):not(:focus-visible) {
   box-shadow: inset 0 0 0 2px #818cf8;
 }
 

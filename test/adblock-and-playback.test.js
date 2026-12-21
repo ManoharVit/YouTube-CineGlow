@@ -3,7 +3,7 @@ const { test, describe, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { setupMockEnvironment, MockVideoElement, MockElement } = require('./helpers/mock-dom');
+const { setupMockEnvironment, MockVideoElement, MockElement, MockMutationObserver } = require('./helpers/mock-dom');
 
 describe('AdBlock Rules & Video Playback Integrity', () => {
   let env;
@@ -13,6 +13,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
 
   beforeEach(() => {
     env = setupMockEnvironment('https://www.youtube.com/watch?v=videoTest123');
+    env.chrome.storage.sync._data.adblockEnabled = true;
     originalWindow = globalThis.window;
     originalDocument = globalThis.document;
     originalChrome = globalThis.chrome;
@@ -368,6 +369,33 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.equal(calls.clicks, 1);
   });
 
+  prerollTest('missing skipAd keeps Skip usable across two ads and a countdown', ({ player, video, button, calls, tick }) => {
+    delete player.skipAd;
+    let requests = 0;
+    window.addEventListener('message', e => {
+      if (e.data?.type === 'CINEGLOW_FORCE_SKIP_AD') requests++;
+    });
+    tick(0);
+    tick(1000);
+    assert.equal(video.playbackRate, 4);
+    tick(20000);
+    video.pause();
+    Object.assign(video, { currentTime: 0, readyState: 0, duration: NaN });
+    video.dispatchEvent(new Event('emptied'));
+    tick(7200);
+    assert.deepEqual([requests, video.paused, video.currentTime], [1, true, 0]);
+
+    Object.assign(video, { currentSrc: 'blob:second', currentTime: 6, readyState: 4, duration: 90, paused: false });
+    video.dispatchEvent(new Event('loadedmetadata'));
+    for (let i = 0; i < 20; i++) tick(250);
+    assert.deepEqual([requests, calls.clicks, video.playbackRate, video.muted], [2, 0, 1, true]);
+    button.click();
+    assert.equal(calls.clicks, 1);
+    player.classList.remove('ad-showing');
+    window.CineGlowAdBlock.checkAdState();
+    assert.deepEqual([video.muted, video.playbackRate], [false, 1]);
+  });
+
   prerollTest('preroll waits for Skip and caps 4x at 20 seconds per watch', ({ player, video, tick }) => {
     delete player.skipAd;
     tick(0);
@@ -709,6 +737,17 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.deepEqual([video.muted, video.playbackRate], [false, 1.5]);
     window.CineGlowAdBlock.teardownKillSwitch();
     assert.equal(window.MutationObserver.instances.some(o => o.target === shorts), false);
+  });
+
+  test('missing or removed opt-in cannot enable early ad handling', async () => {
+    delete chrome.storage.sync._data.adblockEnabled;
+    const { video } = await earlyAd();
+    video.dispatchEvent(new Event('loadstart'));
+    assert.equal(video.muted, false);
+    for (const value of [true, undefined, 'true']) {
+      for (const fn of chrome.storage.onChanged._listeners) fn({ adblockEnabled: { newValue: value } }, 'sync');
+      assert.equal(window.CineGlowAdBlock.settings.adblockEnabled, value === true);
+    }
   });
 
   test('stored opt-out survives startup and removal of a managed restriction', async () => {
@@ -1196,6 +1235,44 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
 
     // FP-9.6: Merchandise shelves must NOT be suppressed in AD_CSS
     assert.strictEqual(adsJs.includes('ytd-merch-shelf-renderer'), false, 'youtube-ads.js must NOT suppress ytd-merch-shelf-renderer');
+  });
+
+  test('branding waits with one observer and prunes only inside the player after it mounts', () => {
+    const querySelectorAll = document.querySelectorAll.bind(document);
+    let globalSearches = 0;
+    document.querySelectorAll = selector => {
+      if (selector.includes('branding-img')) globalSearches++;
+      return querySelectorAll(selector);
+    };
+    const message = data => window.dispatchEvent(Object.assign(new Event('message'), {
+      source: window,
+      origin: window.location.origin,
+      data
+    }));
+    const mainWorld = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
+    new Function('MutationObserver', mainWorld)(MockMutationObserver);
+    try {
+      message({ type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled: true });
+      for (let i = 0; i < 3; i++) document.dispatchEvent(new Event('yt-navigate-finish'));
+      const watchingRoot = () => MockMutationObserver.instances.filter(o => o.target === document.body);
+      assert.strictEqual(watchingRoot().length, 1);
+      assert.strictEqual(globalSearches, 0);
+
+      const player = new MockElement('div', { id: 'movie_player' });
+      const watermark = new MockElement('div', { class: 'branding-img-container' });
+      const skip = new MockElement('button', { class: 'ytp-skip-ad-button' });
+      player.appendChild(watermark);
+      player.appendChild(skip);
+      document.body.appendChild(player);
+      env.elements.set('#movie_player', player);
+      watchingRoot()[0].trigger([{ target: document.body, addedNodes: [player] }]);
+      assert.strictEqual(watchingRoot().length, 0);
+      assert.strictEqual(player.contains(watermark), false);
+      assert.strictEqual(player.contains(skip), true);
+      assert.strictEqual(globalSearches, 0);
+    } finally {
+      message({ type: 'AURA_EMERGENCY_KILL_SWITCH' });
+    }
   });
 
   test('In-video branding watermark and subscribe overlay are fully suppressed in CSS and pruned by scripts', () => {

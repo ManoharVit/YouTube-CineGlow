@@ -1,6 +1,6 @@
 # Chrome Web Store listing: CineGlow Pro for YouTube
 
-Updated: November 28, 2026  
+Draft for v3.1.0
 Store URL: https://chromewebstore.google.com/detail/kfpebocfocjcmkgbgohobgailefaiogj?utm_source=item-share-cb
 
 ## Listing copy
@@ -15,7 +15,7 @@ Soft ambient lighting, balanced audio with EQ and volume boost, cleaner cinema l
 
 Turn your YouTube sessions into a comfortable, theater-like experience.
 
-CineGlow wraps your video player in a soft, responsive ambient glow that matches the colors on screen in real time — using 4-sided **ScreenX Mode** (default ON) or classic customizable edge lighting. It softens the harsh contrast between your bright monitor and a dark room, cutting down on eye fatigue while making movies, music videos, and gaming streams feel more immersive.
+CineGlow matches the glow around the player to the video. New installs start in Classic Mode unless a synced preference selects ScreenX.
 
 Beyond lighting, CineGlow brings together the everyday controls you usually have to hunt down in separate extensions: an optional Volume Normalizer that prevents sudden loudness jumps while respecting your YouTube volume bar, a 5-band graphic equalizer, an A-B Section Looper, SponsorBlock & chapter skipping, a clean floating speed dial, one-click frame snapshots, and distraction-free theater & Lights Out modes.
 
@@ -23,8 +23,8 @@ Beyond lighting, CineGlow brings together the everyday controls you usually have
 
 AMBIENT LIGHTING THAT FITS YOUR ROOM
 
-• ScreenX Mode (Default ON): 4-sided full-frame glow extension synced to your video in real time.  
-• Classic Mode & Presets: Switch ScreenX off to unlock Subtle, Balanced, Vivid, and Custom presets plus blur, spread, smoothness, saturation, contrast, brightness, and fade-in controls.  
+• ScreenX Mode extends the image along all four edges.
+• Classic Mode offers Subtle, Balanced, Vivid and Custom presets.
 • Independent Edge Controls: Turn glow on or off for top, bottom, left, or right sides.  
 • Audio-Reactive Mode: Pulse lighting intensity subtly with bass energy in music videos and concerts.  
 • PiP Glow: Keep the ambient mood running on the watch page while watching in Picture-in-Picture.
@@ -46,7 +46,7 @@ HANDY PLAYER TOOLS & STREAMING COMFORT
 
 • Floating Player Toolbar: Quick access to Picture-in-Picture, PNG Frame Snapshots, local video recording (MKV/WebM/MP4 with audio track status), and a 0.1×–10× Speed Menu.  
 • A-B Section Looper: Repeat any segment with `[` Set A, `]` Set B, `\` Toggle, `Esc`/`Backspace` Clear, timeline range markers, and on-player HUD.  
-• Ad Blocker & SponsorBlock skip ads and community-reported sponsor segments. Chapter hints only add markers.
+• Ad Blocker and SponsorBlock are off unless enabled. SponsorBlock sends the video ID and selected categories to sponsor.ajay.app. Chapter hints only add markers.
 • Real-Time Stats HUD: Draggable telemetry overlay showing FPS, dropped frames, resolution, bitrate, codec/color info, and frame timing.  
 • Optional Page Controls: Auto-Pause on tab/app switch, Return Dislikes, Hide Shorts, Hide AI Videos *(Testing Phase)*, Hide End Screens, and Restore Annotations.
 
@@ -98,7 +98,7 @@ English
 
 ## Permission explanations
 
-This table matches the permissions in `manifest.json` for v3.0.1.
+This table matches the permissions in `manifest.json` for v3.1.0.
 
 | Permission or host | Type | Use |
 |---|---|---|
@@ -141,6 +141,7 @@ The project's data-use declarations are:
 
 | Version | Date | Changes | Listing status |
 |---|---|---|---|
+| 3.1.0 | — | Lower idle rendering and scan activity, quieter defaults, and better player and popup behavior | Unreleased |
 | 3.0.1 | — | Ad playback recovery, miniplayer audio and late chapter detection | Unreleased |
 | 3.0.0 | 2026-11-28 | Major feature & hardening release: ScreenX Mode (default ON), Dark Cinema styling, live-tinted popup (`Glow \| Video \| Audio \| Tools`) with offline fonts, opt-in Volume Normalizer (`audioNormalizer: false` default) with player volume tracking, SponsorBlock + chapter skipping, A-B Looper HUD, Lights Out 95%, Hide End Screens info-card teasers, opt-in Lock Video Quality (default OFF), opt-in Hide AI Videos (`Testing Phase`), MV3 hardening, refreshed CWS screenshots & 1080p demo video, and 495 tests across 91 suites + eval & Chromium E2E gates | Published / Assets Refreshed |
 | 2.4.0 | 2026-11-12 | Added interactive A-B Section Looper, Lights Out focus dimmer (`Shift+D`), recording `AUDIO`/`NO AUDIO` badge, Theater hover-reveal masthead, Brave-grade AdBlock overhaul, CSP-safe black-bar scanner, and local Chrome test launcher | Archived |

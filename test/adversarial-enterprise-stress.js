@@ -409,7 +409,11 @@ describe('Adversarial Enterprise Stress Challenge (Empirical Challenger)', () =>
       await harness.chrome.storage.managed.adminPush({ ForceDefaultQuality: 'hd720' });
 
       assert.strictEqual(harness.window.CineGlowQuality.settings.preferredQuality, 'hd720', 'Preferred quality must be hd720');
-      assert.ok(harness.window.localStorage.getItem('yt-player-quality').includes('hd720'), 'localStorage updated');
+      const requests = [];
+      harness.window.postMessage = message => requests.push(message);
+      harness.window.CineGlowQuality.applyQuality();
+      assert.ok(requests.some(message => message.type === 'AURA_SET_QUALITY' && message.quality === 'hd720'));
+      assert.strictEqual(harness.window.localStorage.getItem('yt-player-quality'), null);
       assert.strictEqual(harness.window.CineGlowQuality.isForcedByPolicy(), true, 'isForcedByPolicy true');
 
       teardownTab({ harness });
@@ -524,6 +528,7 @@ describe('Adversarial Enterprise Stress Challenge (Empirical Challenger)', () =>
 
     test('3.3: Rapid Kill-Switch Oscillation During Active 503 Outage: Outbound Requests Instantly Blocked', async () => {
       const harness = setupEnterpriseHarness('https://www.youtube.com/watch?v=bgKillRace');
+      await harness.chrome.storage.sync.set({ returnDislikes: true });
       bindGlobalContext(harness);
 
       globalThis.fetchWithBackoff = fetchWithBackoff;
@@ -668,6 +673,7 @@ describe('Adversarial Enterprise Stress Challenge (Empirical Challenger)', () =>
 
     test('4.3: Background Network Resilience on Corrupted and Oversized Remote Payloads', async () => {
       const harness = setupEnterpriseHarness('https://www.youtube.com/watch?v=netCorruptTest');
+      await harness.chrome.storage.sync.set({ returnDislikes: true, restoreAnnotations: true });
       bindGlobalContext(harness);
 
       // Scenario A: Remote endpoint returns raw HTML error page when JSON was expected
@@ -701,13 +707,7 @@ describe('Adversarial Enterprise Stress Challenge (Empirical Challenger)', () =>
       assert.strictEqual(htmlErrorResp.success, false, 'Failed gracefully on malformed JSON');
       assert.ok(htmlErrorResp.error.includes('Unexpected token'), 'Error surfaced cleanly');
 
-      // Scenario B: Remote endpoint returns 10MB XML (exceeds 1MB cache threshold)
-      const oversizedXML = '<annotations>' + 'A'.repeat(2 * 1024 * 1024) + '</annotations>';
-      const mockOversizedFetch = async () => ({
-        ok: true,
-        status: 200,
-        text: async () => oversizedXML
-      });
+      const mockOversizedFetch = async () => new Response('A'.repeat(2 * 1024 * 1024));
 
       globalThis.fetchWithBackoff = (url, opts, cfg) => fetchWithBackoff(url, opts, {
         fetchFn: mockOversizedFetch,
@@ -728,13 +728,15 @@ describe('Adversarial Enterprise Stress Challenge (Empirical Challenger)', () =>
       });
 
       assert.ok(xmlResp, 'Annotations response received');
-      assert.strictEqual(xmlResp.success, true, 'Oversized XML fetched without crash');
-      assert.strictEqual(xmlResp.cached, false, 'Oversized XML must not be cached to preserve storage quota');
+      assert.equal(xmlResp.success, false);
+      assert.equal(xmlResp.error, 'Annotations too large');
+      assert.equal(xmlResp.xml, undefined);
       assert.strictEqual(harness.chrome.storage.local._data['ar_dQw4w9WgXcQ'], undefined, 'Not saved to local storage');
     });
 
     test('4.4: Malformed, Path-Traversal, and Boundary Video IDs in Background Message Egress', async () => {
       const harness = setupEnterpriseHarness('https://www.youtube.com/watch?v=videoIdSecurityTest');
+      await harness.chrome.storage.sync.set({ returnDislikes: true });
       bindGlobalContext(harness);
 
       new Function(SCRIPTS.background)();
@@ -749,15 +751,14 @@ describe('Adversarial Enterprise Stress Challenge (Empirical Challenger)', () =>
         'way_too_long_video_id_string_exceeding_11_characters'
       ];
 
-      for (const badId of badIds) {
-        let respData = null;
-        harness.chrome.runtime.onMessage.dispatch(
-          { type: 'FETCH_DISLIKES', videoId: badId },
-          {},
-          (resp) => { respData = resp; }
-        );
-        assert.ok(respData === null || respData.success === false, `Bad ID ${badId} must not produce successful fetch`);
+      let calls = 0;
+      globalThis.fetchWithBackoff = async () => { calls++; throw new Error('Unexpected request'); };
+      for (const videoId of badIds) {
+        const response = await new Promise(resolve => harness.chrome.runtime.onMessage.dispatch(
+          { type: 'FETCH_DISLIKES', videoId }, {}, resolve));
+        assert.deepEqual(response, { success: false, error: 'Invalid video ID' });
       }
+      assert.equal(calls, 0);
     });
   });
 });

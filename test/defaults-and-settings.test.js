@@ -82,7 +82,7 @@ describe('Settings Schema & Configuration Integrity', () => {
     assert.strictEqual(d.videoSepia, 0);
 
     // Tools & Enhancements
-    assert.strictEqual(d.adblockEnabled, true);
+    assert.strictEqual(d.adblockEnabled, false);
     assert.strictEqual(d.statsEnabled, false);
     assert.strictEqual(d.abLoopEnabled, false);
     assert.strictEqual(d.abLoopAutoClear, false);

@@ -70,9 +70,12 @@
 
   const MAX_DISMISSED_IDS = 200;
   const MAX_KNOWN_DISCLOSED_IDS = 500;
-  let hideAiEnabled = typeof AURA_DEFAULTS !== 'undefined' && AURA_DEFAULTS.hideAiVideos !== undefined
-    ? Boolean(AURA_DEFAULTS.hideAiVideos)
-    : false;
+  let hideAiEnabled = false;
+  let preferenceChanged = false;
+  let feedLocation = null;
+  const dirtyCards = new Set();
+  const cardsByVideoId = new Map();
+  let cardDetails = new WeakMap();
   let isKilled = Boolean(typeof window !== 'undefined' && window.CineGlowKilled);
   let currentVideoId = null;
   let disclosedVideoId = null;
@@ -94,14 +97,27 @@
     if (knownDisclosedVideoIds.has(videoId)) return false;
     if (knownDisclosedVideoIds.size >= MAX_KNOWN_DISCLOSED_IDS) {
       const oldest = knownDisclosedVideoIds.values().next().value;
-      if (oldest !== undefined) knownDisclosedVideoIds.delete(oldest);
+      knownDisclosedVideoIds.delete(oldest);
+      for (const card of cardsByVideoId.get(oldest) || []) applyCardFilter(card);
     }
     knownDisclosedVideoIds.add(videoId);
+    for (const card of cardsByVideoId.get(videoId) || []) applyCardFilter(card);
     return true;
   }
 
   let domObserver = null;
   let scanScheduled = false;
+  let watchDirty = false;
+
+  function affectsDisclosure(m) {
+    if (isOverlayNode(m.target)) return false;
+    const el = m.target.nodeType === 3 ? m.target.parentElement : m.target;
+    if (!el || isInsideNonWatchContainer(el)) return false;
+    if (el.closest?.(WATCH_DISCLOSURE_SELECTOR)) return true;
+    return [...(m.addedNodes || []), ...(m.removedNodes || [])].some(node =>
+      !isOverlayNode(node) && !node.matches?.(NON_WATCH_DISCLOSURE_CONTAINER_SELECTOR) &&
+      (node.matches?.(WATCH_DISCLOSURE_SELECTOR) || node.querySelector?.(WATCH_DISCLOSURE_SELECTOR)));
+  }
   let playGuardVideo = null;
   let mainWorldCheckTimer = null;
   let lastMainWorldCheckAt = 0;
@@ -232,11 +248,6 @@
   function restoreHiddenCards() {
     const root = document.body || document;
     if (!root || typeof root.querySelectorAll !== 'function') return;
-    for (const card of root.querySelectorAll(CARD_SELECTOR)) {
-      if (card.hasAttribute(HIDDEN_CARD_ATTR)) {
-        card.removeAttribute(HIDDEN_CARD_ATTR);
-      }
-    }
     try {
       for (const card of root.querySelectorAll(`[${HIDDEN_CARD_ATTR}]`)) {
         card.removeAttribute(HIDDEN_CARD_ATTR);
@@ -265,29 +276,61 @@
     return false;
   }
 
-  /**
-   * Scan feed and sidebar cards for official YouTube AI disclosure badges or
-   * MAIN-world confirmed disclosed video IDs.
-   */
-  function scanFeeds() {
-    if (isKilled || window.CineGlowKilled || !isYouTubeContext()) return;
-    if (!hideAiEnabled) {
-      restoreHiddenCards();
-      return;
+  function applyCardFilter(card) {
+    const details = cardDetails.get(card);
+    const hide = details?.badge || knownDisclosedVideoIds.has(details?.videoId);
+    if (hide && card.getAttribute(HIDDEN_CARD_ATTR) !== 'true') {
+      card.setAttribute(HIDDEN_CARD_ATTR, 'true');
+    } else if (!hide && card.hasAttribute(HIDDEN_CARD_ATTR)) {
+      card.removeAttribute(HIDDEN_CARD_ATTR);
     }
-    const root = document.body || document;
-    if (!root || typeof root.querySelectorAll !== 'function') return;
-    const cards = root.querySelectorAll(CARD_SELECTOR);
-    for (const card of cards) {
-      const cardVideoId = getCardVideoId(card);
-      const isDisclosed = hasOfficialBadgeDisclosure(card) ||
-        Boolean(cardVideoId && knownDisclosedVideoIds.has(cardVideoId));
-      if (isDisclosed) {
-        if (card.getAttribute(HIDDEN_CARD_ATTR) !== 'true') {
-          card.setAttribute(HIDDEN_CARD_ATTR, 'true');
-        }
-      } else if (card.hasAttribute(HIDDEN_CARD_ATTR)) {
-        card.removeAttribute(HIDDEN_CARD_ATTR);
+  }
+
+  function unindexCard(card) {
+    const videoId = cardDetails.get(card)?.videoId;
+    const cards = cardsByVideoId.get(videoId);
+    cards?.delete(card);
+    if (cards?.size === 0) cardsByVideoId.delete(videoId);
+    cardDetails.delete(card);
+  }
+
+  function indexCard(card) {
+    unindexCard(card);
+    const videoId = getCardVideoId(card);
+    cardDetails.set(card, { videoId, badge: hasOfficialBadgeDisclosure(card) });
+    if (videoId) {
+      if (!cardsByVideoId.has(videoId)) cardsByVideoId.set(videoId, new Set());
+      cardsByVideoId.get(videoId).add(card);
+    }
+    applyCardFilter(card);
+  }
+
+  function scanFeeds() {
+    if (isKilled || window.CineGlowKilled || !hideAiEnabled || !isYouTubeContext()) return;
+    cardsByVideoId.clear();
+    cardDetails = new WeakMap();
+    feedLocation = window.location.href;
+    for (const card of (document.body || document).querySelectorAll(CARD_SELECTOR)) indexCard(card);
+  }
+
+  function queueChangedCards(mutations) {
+    for (const mutation of mutations) {
+      const node = mutation.target;
+      if (isOverlayNode(node)) continue;
+      let card = (node?.nodeType === 3 ? node.parentElement : node)?.closest?.(CARD_SELECTOR);
+      while (card) {
+        dirtyCards.add(card);
+        card = card.parentElement?.closest?.(CARD_SELECTOR);
+      }
+      for (const added of mutation.addedNodes || []) {
+        if (isOverlayNode(added)) continue;
+        if (added.matches?.(CARD_SELECTOR)) dirtyCards.add(added);
+        for (const child of added.querySelectorAll?.(CARD_SELECTOR) || []) dirtyCards.add(child);
+      }
+      for (const removed of mutation.removedNodes || []) {
+        if (isOverlayNode(removed)) continue;
+        if (removed.matches?.(CARD_SELECTOR)) dirtyCards.add(removed);
+        for (const child of removed.querySelectorAll?.(CARD_SELECTOR) || []) dirtyCards.add(child);
       }
     }
   }
@@ -540,8 +583,21 @@
   function runScan() {
     scanScheduled = false;
     if (isKilled || window.CineGlowKilled) return;
-    scanFeeds();
-    scanWatchDisclosure();
+    if (!hideAiEnabled) return;
+    for (const card of dirtyCards) {
+      if (card.isConnected) {
+        indexCard(card);
+        // Pass the element through the DOM. Its Polymer data is visible only in MAIN.
+        card.dispatchEvent(new Event('cineglow:ai-feed-card-changed', { bubbles: true }));
+      } else {
+        unindexCard(card);
+        applyCardFilter(card);
+      }
+    }
+    if (dirtyCards.size || watchDirty) scheduleMainWorldDisclosureCheck();
+    dirtyCards.clear();
+    if (watchDirty) scanWatchDisclosure();
+    watchDirty = false;
   }
 
   function scheduleScan() {
@@ -581,15 +637,27 @@
     if (!target) return;
     domObserver = new MutationObserver((mutations) => {
       if (isOverlayOnlyMutations(mutations)) return;
-      scheduleScan();
-      scheduleMainWorldDisclosureCheck();
+      queueChangedCards(mutations);
+      if (getCurrentWatchVideoId() && mutations.some(affectsDisclosure)) watchDirty = true;
+      if (dirtyCards.size || watchDirty) scheduleScan();
     });
-    domObserver.observe(target, { childList: true, subtree: true });
+    domObserver.observe(target, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['href', 'data-video-id', 'badge-style', 'aria-label']
+    });
   }
 
   function disconnectObserver() {
     clearMainWorldCheckTimer();
     scanScheduled = false;
+    watchDirty = false;
+    dirtyCards.clear();
+    cardsByVideoId.clear();
+    cardDetails = new WeakMap();
+    feedLocation = null;
     if (domObserver) {
       domObserver.disconnect();
       domObserver = null;
@@ -597,7 +665,10 @@
   }
 
   function applyEnabledState(nextEnabled) {
-    hideAiEnabled = Boolean(nextEnabled);
+    const enabled = Boolean(nextEnabled);
+    if (enabled === hideAiEnabled) return;
+    hideAiEnabled = enabled;
+    window.postMessage({ type: 'CINEGLOW_SET_HIDE_AI_STATE', enabled }, window.location.origin);
     if (!hideAiEnabled) {
       disconnectObserver();
       restoreHiddenCards();
@@ -605,21 +676,18 @@
       return;
     }
     ensureObserver();
-    runScan();
+    scanFeeds();
+    scanWatchDisclosure();
     requestMainWorldDisclosureCheck();
   }
 
   function handleWindowMessage(event) {
-    if (isKilled || window.CineGlowKilled) return;
+    if (isKilled || window.CineGlowKilled || !hideAiEnabled) return;
     if (!event || event.source !== window || event.origin !== window.location.origin) return;
 
     if (event.data?.type === 'CINEGLOW_FEED_AI_DISCLOSURES_RESPONSE') {
       const ids = Array.isArray(event.data.videoIds) ? event.data.videoIds : [];
-      let added = false;
-      for (const id of ids) {
-        if (rememberKnownDisclosedVideo(id)) added = true;
-      }
-      if (added && hideAiEnabled) scanFeeds();
+      for (const id of ids) rememberKnownDisclosedVideo(id);
       return;
     }
 
@@ -644,18 +712,17 @@
     }
   }
 
-  function handleNavigate() {
-    if (isKilled || window.CineGlowKilled) return;
-    const vid = getCurrentWatchVideoId();
-    if (vid !== currentVideoId) {
-      currentVideoId = vid;
-      disclosedVideoId = null;
-      disclosureReason = null;
-      removeWatchOverlay();
-    }
-    if (hideAiEnabled) {
-      runScan();
+  function handleNavigate(event) {
+    if (isKilled || window.CineGlowKilled || !hideAiEnabled) return;
+    if (window.location.href !== feedLocation) {
+      scanFeeds();
+      scanWatchDisclosure();
       requestMainWorldDisclosureCheck();
+    } else if (event?.type === 'yt-page-data-updated' || getCurrentWatchVideoId() !== currentVideoId) {
+      watchDirty = true;
+      scheduleScan();
+    } else if (event?.type === 'state-change' && disclosedVideoId) {
+      syncWatchBlockingUi();
     }
   }
 
@@ -670,14 +737,15 @@
       return;
     }
     if (area === 'sync' && changes && 'hideAiVideos' in changes) {
+      preferenceChanged = true;
       applyEnabledState(Boolean(changes.hideAiVideos.newValue));
     }
   }
 
   function teardownKillSwitch() {
     if (isKilled) return;
+    if (hideAiEnabled) applyEnabledState(false);
     isKilled = true;
-    hideAiEnabled = false;
     disclosedVideoId = null;
     disclosureReason = null;
     lastMainWorldCheckAt = 0;
@@ -715,7 +783,9 @@
         teardownKillSwitch();
         return;
       }
-      applyEnabledState(Boolean(stored?.hideAiVideos));
+      if (!isKilled && !window.CineGlowKilled && !preferenceChanged) {
+        applyEnabledState(Boolean(stored?.hideAiVideos));
+      }
     } catch (err) {
       console.warn('[CineGlow HideAI] Initialization error:', err);
     }

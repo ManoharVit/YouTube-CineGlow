@@ -76,10 +76,26 @@ async function runSmoke() {
     });
     const hasHideAiToggle = await popupPage.$('#hideAiVideos');
     assertTruthy(hasHideAiToggle, 'Popup must render #hideAiVideos toggle');
+    assert.equal(await popupPage.$eval('#adblockEnabled', input =>
+      input.getAttribute('aria-describedby') === 'adblockHelp' &&
+      document.getElementById('adblockHelp')?.textContent.includes('Skip')), true);
     await popupPage.close();
 
-    // Enable opt-in Hide AI Videos for E2E verification
-    await sw.evaluate(() => chrome.storage.sync.set({ hideAiVideos: true }));
+    // Wait for the fresh-install settings before opting into the features exercised below.
+    await sw.evaluate(async () => {
+      const keys = [
+        'adblockEnabled', 'sponsorBlockEnabled', 'hideInTheater', 'hideScrollbar',
+        'removeBlackBars', 'hideEndCards', 'audioReactive', 'screenXMode'
+      ];
+      const until = Date.now() + 4000;
+      while (Date.now() < until) {
+        const settings = await chrome.storage.sync.get(keys);
+        if (keys.every(key => settings[key] === false)) return;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      throw new Error('Fresh installation did not initialize opt-in settings');
+    });
+    await sw.evaluate(() => chrome.storage.sync.set({ adblockEnabled: true, hideAiVideos: true }));
 
     // 2. Load local YouTube SPA fixture offline at https://www.youtube.com origin
     page = await browser.newPage();
@@ -121,7 +137,7 @@ async function runSmoke() {
     const skip = await page.evaluate(() => {
       const player = document.getElementById('movie_player');
       const card = document.createElement('div');
-      card.className = 'ytp-video-interstitial-buttoned-centered-layout';
+      card.className = 'ytp-ad-skip-button-slot';
       const button = document.createElement('button');
       button.className = 'ytp-skip-ad-button';
       button.textContent = 'Skip';
@@ -129,20 +145,26 @@ async function runSmoke() {
       player.append(card);
       player.classList.add('ad-showing');
       const marked = () => getComputedStyle(button).boxShadow.includes('rgb(129, 140, 248)');
-      const before = marked();
+      const usable = () => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      };
+      const playback = marked() && usable();
+      card.className = 'ytp-video-interstitial-buttoned-centered-layout';
       card.appendChild(document.createElement('span')).className = 'ytp-timed-pie-countdown';
-      const during = marked();
-      const { x, y, width, height } = button.getBoundingClientRect();
-      const usable = button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      const countdown = marked() && usable();
+      button.setAttribute('aria-disabled', 'true');
+      const ariaDisabled = marked();
+      button.removeAttribute('aria-disabled');
       button.disabled = true;
       const disabled = marked();
       button.disabled = false;
       player.classList.remove('ad-showing');
       const after = marked();
       card.remove();
-      return { before, during, usable, disabled, after };
+      return { playback, countdown, ariaDisabled, disabled, after };
     });
-    assert.deepEqual(skip, { before: false, during: true, usable: true, disabled: false, after: false });
+    assert.deepEqual(skip, { playback: true, countdown: true, ariaDisabled: false, disabled: false, after: false });
 
     // 3. SPA navigate to MAIN-world disclosed video (flexy.data)
     await page.evaluate(() => {

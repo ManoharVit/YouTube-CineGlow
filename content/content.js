@@ -58,6 +58,10 @@
   let video = null;
 
   let rafId = 0;
+  let pendingVideoFrame = null;
+  let inViewport = true;
+  let waitingForFrame = false;
+  let intersectionObserver = null;
   let isActive = false;
   let lastDrawAt = 0;
   let lastVideoTime = -1;
@@ -69,36 +73,39 @@
   let taintFailures = 0;
   let isTaintedVideo = false;
   let taintedSrc = '';
-  let didForceDarkTheme = false;
-  let prevDarkAttr = null;
-  let hadDarkAttr = false;
+  let darkThemeSession = false;
+  let darkThemeOverride = null;
+
+  function releaseDarkTheme(root, restore) {
+    if (!darkThemeOverride) return;
+    const { previous, observer } = darkThemeOverride;
+    darkThemeOverride = null;
+    const stillOwned = root.getAttribute('dark') === '' && !observer.takeRecords?.().length;
+    observer.disconnect();
+    root.removeAttribute('data-aura-dark-override');
+    if (!restore || !stillOwned) return;
+    if (previous === null) root.removeAttribute('dark');
+    else root.setAttribute('dark', previous);
+  }
 
   function syncDarkCinemaTheme(enable) {
-    if (typeof document === 'undefined' || !document.documentElement) return;
     const root = document.documentElement;
-    if (enable) {
-      if (!didForceDarkTheme) {
-        const currentDark = root.getAttribute?.('dark');
-        const hasDark = root.hasAttribute?.('dark');
-        if (!hasDark || currentDark === 'false') {
-          hadDarkAttr = Boolean(hasDark);
-          prevDarkAttr = currentDark;
-          didForceDarkTheme = true;
-          root.setAttribute?.('dark', '');
-          root.setAttribute?.('data-aura-dark-override', '1');
-        }
-      }
-    } else if (didForceDarkTheme) {
-      didForceDarkTheme = false;
-      root.removeAttribute?.('data-aura-dark-override');
-      if (hadDarkAttr && prevDarkAttr !== null) {
-        root.setAttribute?.('dark', prevDarkAttr);
-      } else {
-        root.removeAttribute?.('dark');
-      }
-      hadDarkAttr = false;
-      prevDarkAttr = null;
+    if (!root || enable === darkThemeSession) return;
+    darkThemeSession = enable;
+    if (!enable) {
+      releaseDarkTheme(root, true);
+      return;
     }
+
+    const previous = root.getAttribute('dark');
+    if (previous !== null && previous !== 'false') return;
+    root.setAttribute('dark', '');
+    root.setAttribute('data-aura-dark-override', '1');
+    // A subsequent YouTube write owns the theme, including a write of the
+    // same value when the viewer explicitly chooses Dark.
+    const observer = new MutationObserver(() => releaseDarkTheme(root, false));
+    darkThemeOverride = { previous, observer };
+    observer.observe(root, { attributes: true, attributeFilter: ['dark'] });
   }
 
   function numOr(val, fallback) {
@@ -224,19 +231,39 @@
     document.documentElement.classList.toggle('aura-playing', isPlaying);
   }
 
-  function onVideoReset(e) {
-    if (isTaintedVideo && e && (e.type === 'emptied' || e.type === 'loadeddata')) {
-      const curSrc = video?.currentSrc || video?.src || '';
-      if (curSrc && curSrc !== taintedSrc) {
+  const frameEvents = ['seeked', 'loadeddata', 'canplay', 'resize', 'emptied', 'play', 'playing', 'pause', 'waiting', 'ended'];
+
+  function onVideoFrameState(event) {
+    if (event.type === 'waiting' || event.type === 'emptied') {
+      waitingForFrame = true;
+      cancelScheduledRender();
+    } else if (event.type === 'canplay' || event.type === 'playing' ||
+        event.type === 'seeked' || event.type === 'loadeddata') {
+      waitingForFrame = false;
+    }
+
+    if (event.type === 'emptied' || event.type === 'loadeddata') {
+      const source = video?.currentSrc || video?.src || '';
+      if (isTaintedVideo && source && source !== taintedSrc) {
         taintFailures = 0;
         isTaintedVideo = false;
         taintedSrc = '';
       }
     }
-    if (isTaintedVideo) return;
-    forceFullDraw = true;
-    settleFrames = SETTLE_FRAMES;
+    if (['seeked', 'loadeddata', 'resize', 'emptied'].includes(event.type)) {
+      forceFullDraw = true;
+    }
+    updatePlayingState();
     wake();
+  }
+
+  function detachVideo() {
+    cancelScheduledRender();
+    videoObserver?.disconnect();
+    intersectionObserver?.disconnect();
+    videoObserver = null;
+    intersectionObserver = null;
+    for (const type of frameEvents) video?.removeEventListener(type, onVideoFrameState);
   }
 
   let videoId = null;
@@ -244,50 +271,46 @@
 
   function handlePlayerState(state) {
     if (isKilled || window.CineGlowKilled || !state) return;
-    document.documentElement.classList.toggle('aura-watch-page', Boolean(state.isWatchPage));
     isPiP = state.isPiP;
 
     if (state.video !== video || state.videoId !== videoId) {
+      detachVideo();
       taintFailures = 0;
       isTaintedVideo = false;
       taintedSrc = '';
-      if (video) {
-        for (const type of ['seeked', 'loadeddata', 'emptied']) {
-          video.removeEventListener(type, onVideoReset);
-        }
-        for (const type of ['play', 'playing', 'pause', 'waiting', 'ended']) {
-          video.removeEventListener(type, onVideoReset);
-          video.removeEventListener(type, updatePlayingState);
-        }
-        if (videoObserver) {
-          videoObserver.disconnect();
-          videoObserver = null;
-        }
-      }
       video = state.video;
       videoId = state.videoId;
+      inViewport = true;
+      waitingForFrame = false;
+      lastVideoTime = -1;
+      settleFrames = 0;
+      forceFullDraw = true;
       if (video) {
-        applyVisualSettings();
         ensureCanvasMounted();
-        for (const type of ['seeked', 'loadeddata', 'emptied']) {
-          video.addEventListener(type, onVideoReset, { passive: true });
-        }
-        for (const type of ['play', 'playing', 'pause', 'waiting', 'ended']) {
-          video.addEventListener(type, onVideoReset, { passive: true });
-          video.addEventListener(type, updatePlayingState, { passive: true });
-        }
-        updatePlayingState();
-
+        for (const type of frameEvents) video.addEventListener(type, onVideoFrameState, { passive: true });
         videoObserver = new ResizeObserver(() => {
-          lastLayoutKey = '';
+          forceFullDraw = true;
           wake();
         });
         videoObserver.observe(video);
+
+        if (typeof IntersectionObserver === 'function') {
+          const observer = new IntersectionObserver(entries => {
+            if (observer !== intersectionObserver) return;
+            for (const entry of entries) {
+              if (entry.target !== video) continue;
+              inViewport = entry.isIntersecting;
+              if (inViewport) forceFullDraw = true;
+              wake();
+            }
+          });
+          intersectionObserver = observer;
+          observer.observe(video);
+        }
       }
-      onVideoReset();
-    } else {
-      applyVisualSettings();
     }
+    // Theme and watch-page classes must update even when there is no video.
+    applyVisualSettings();
     wake();
   }
 
@@ -447,21 +470,18 @@
     ctx.restore();
   }
 
-  function draw(v, now) {
-    if (!ctx || v.readyState < 2 || v.videoWidth < 2 || v.videoHeight < 2) return true;
-
-    const t = v.currentTime;
-    if (t !== lastVideoTime) {
-      settleFrames = SETTLE_FRAMES;
-    } else if (!forceFullDraw && settleFrames <= 0) {
-      return false;
+  function draw(v, now, t) {
+    const smoothing = (settings.screenXMode || forceFullDraw) ? 0 : numOr(settings.smoothness, 0) / 100;
+    if (!forceFullDraw && t === lastVideoTime && settleFrames <= 0 && canvas.dataset.beat !== '1') {
+      return true;
     }
 
+    if (smoothing <= 0) settleFrames = 0;
+    else if (t !== lastVideoTime) settleFrames = SETTLE_FRAMES;
+    else settleFrames = Math.max(0, settleFrames - 1);
     lastDrawAt = now;
     lastVideoTime = t;
-    settleFrames--;
 
-    const smoothing = (settings.screenXMode || forceFullDraw) ? 0 : numOr(settings.smoothness, SAFE_DEFAULTS.smoothness) / 100;
     ctx.globalAlpha = 1 - smoothing * 0.9;
     forceFullDraw = false;
 
@@ -500,6 +520,7 @@
       const errName = err?.name || '';
       const errMsg = String(err?.message || '');
       if (errName === 'SecurityError' || /tainted|cross-origin|security/i.test(errMsg)) {
+        forceFullDraw = true;
         return true;
       }
     }
@@ -532,24 +553,19 @@
     return true;
   }
 
-  function tick(now) {
-    rafId = 0;
-    if (isKilled || window.CineGlowKilled) return;
-
-    const v = shouldBeActive() ? window.CineGlowPlayer.video : null;
-    if (!v) {
-      deactivate();
-      return;
-    }
-
+  function tick(now, mediaTime) {
+    if (!canRenderVideo()) return;
+    const v = video;
     const minInterval = 1000 / Math.max(1, numOr(settings.fps, 30));
     if (!forceFullDraw && lastLayoutKey !== '' && (now - lastDrawAt < minInterval)) {
-      schedule();
+      scheduleNextFrame(v);
       return;
     }
 
     let rect = v.getBoundingClientRect();
-    if (!rect || rect.width < 2 || rect.height < 2) {
+    if (!rect || rect.width < 2 || rect.height < 2 ||
+        rect.bottom <= 0 || rect.right <= 0 ||
+        rect.top >= window.innerHeight || rect.left >= window.innerWidth) {
       deactivate();
       return;
     }
@@ -619,24 +635,66 @@
 
     activate();
     layout(rect);
-    const keepRunning = draw(v, now);
-    if (keepRunning) {
-      schedule();
+    if (draw(v, now, mediaTime ?? v.currentTime)) scheduleNextFrame(v);
+  }
+
+  function cancelPendingVideoFrame() {
+    if (!pendingVideoFrame) return;
+    const { video: target, id } = pendingVideoFrame;
+    pendingVideoFrame = null;
+    target.cancelVideoFrameCallback(id);
+  }
+
+  function cancelScheduledRender() {
+    cancelPendingVideoFrame();
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+
+  function canRenderVideo() {
+    if (isKilled || window.CineGlowKilled) return false;
+    if (!video || !inViewport || !shouldBeActive()) {
+      deactivate();
+      return false;
+    }
+    return Boolean(ctx && !waitingForFrame && video.readyState >= 2 && video.videoWidth >= 2 && video.videoHeight >= 2);
+  }
+
+  function scheduleAnimationFrame() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(now => {
+      rafId = 0;
+      tick(now);
+    });
+  }
+
+  function scheduleNextFrame(v) {
+    const playing = !v.paused && !v.ended;
+    if (playing && typeof v.requestVideoFrameCallback === 'function' && typeof v.cancelVideoFrameCallback === 'function') {
+      const pending = { video: v, id: 0 };
+      pendingVideoFrame = pending;
+      pending.id = v.requestVideoFrameCallback((now, frame) => {
+        if (pendingVideoFrame !== pending) return;
+        pendingVideoFrame = null;
+        tick(now, frame.mediaTime);
+      });
+    } else if (playing || settleFrames > 0 || forceFullDraw) {
+      scheduleAnimationFrame();
     }
   }
 
-  function schedule() {
-    if (isKilled || window.CineGlowKilled || rafId) return;
-    rafId = requestAnimationFrame(tick);
-  }
-
   function wake() {
-    if (isKilled || window.CineGlowKilled) return;
-    schedule();
+    if (!canRenderVideo()) {
+      cancelScheduledRender();
+      return;
+    }
+    cancelPendingVideoFrame();
+    scheduleAnimationFrame();
   }
 
-  const handleViewportChange = () => {
+  const handleViewportChange = (event) => {
     lastLayoutKey = '';
+    if (event.type === 'resize' || event.type === 'visibilitychange') forceFullDraw = true;
     wake();
   };
 
@@ -764,15 +822,7 @@
     window.removeEventListener('unhandledrejection', onUnhandledRejection);
     window.removeEventListener('error', onWindowError);
 
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
-    }
-
-    if (videoObserver) {
-      videoObserver.disconnect();
-      videoObserver = null;
-    }
+    detachVideo();
 
     document.getElementById(CANVAS_ID)?.remove();
     canvas?.remove();
@@ -803,14 +853,10 @@
     const currentVideo = video || window.CineGlowPlayer?.video;
     if (currentVideo) {
       currentVideo.style.filter = '';
-      for (const type of ['seeked', 'loadeddata', 'emptied', 'play', 'playing', 'pause', 'waiting', 'ended']) {
-        currentVideo.removeEventListener(type, onVideoReset);
-        currentVideo.removeEventListener(type, updatePlayingState);
-      }
     }
     video = null;
 
-    document.removeEventListener('visibilitychange', wake);
+    document.removeEventListener('visibilitychange', handleViewportChange);
 
     if (window.CineGlowMetrics) {
       window.CineGlowMetrics.renderCount = 0;
@@ -917,7 +963,7 @@
 
   window.CineGlowTeardown = teardownKillSwitch;
 
-  document.addEventListener('visibilitychange', wake);
+  document.addEventListener('visibilitychange', handleViewportChange);
   window.addEventListener('resize', handleViewportChange, { passive: true });
   window.addEventListener('scroll', handleViewportChange, { passive: true });
   window.addEventListener('unhandledrejection', onUnhandledRejection);

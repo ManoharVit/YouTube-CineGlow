@@ -354,6 +354,18 @@ describe('Media Recording & Codec Selection Pipeline', () => {
     assert.strictEqual(unregisteredTap, true, 'Must unregister Web Audio tap on stop');
   });
 
+  test('a native video without a track never taps a previous audio graph', () => {
+    const recorder = loadRecorder();
+    const video = new MockVideoElement();
+    let taps = 0;
+    window.CineGlowAudioGetVideoSource = () => undefined;
+    window.CineGlowAudioCtx = { createMediaStreamDestination() { taps++; } };
+    video.captureStream = () => ({ getVideoTracks: () => [], getAudioTracks: () => [] });
+    recorder.startRecording(video);
+    recorder.stopRecording();
+    assert.equal(taps, 0);
+  });
+
   test('cleans up streams and canvas pipeline when mediaRecorder.start() throws', () => {
     const recorder = loadRecorder();
     const player = new MockElement('div', { id: 'movie_player' });

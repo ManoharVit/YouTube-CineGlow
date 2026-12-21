@@ -2,7 +2,7 @@
   'use strict';
 
   const defaults = (typeof AURA_DEFAULTS !== 'undefined' ? AURA_DEFAULTS : (typeof window !== 'undefined' && window.AURA_DEFAULTS) || (typeof globalThis !== 'undefined' && globalThis.AURA_DEFAULTS)) || {};
-  let settings = {
+  const initialSettings = {
     audioNormalizer: defaults.audioNormalizer || false,
     audioBoost: defaults.audioBoost !== undefined ? defaults.audioBoost : 100,
     bassBoost: defaults.bassBoost || 0,
@@ -12,8 +12,14 @@
     eq1000: defaults.eq1000 || 0,
     eq4000: defaults.eq4000 || 0,
     eq12000: defaults.eq12000 || 0,
-    audioReactive: defaults.audioReactive || false
+    audioReactive: defaults.audioReactive || false,
+    enabled: defaults.enabled ?? true,
+    screenXMode: defaults.screenXMode || false
   };
+  const settings = { ...initialSettings };
+  let preferencesLoaded = false;
+  let loadingPreferences = false;
+  const changedBeforeLoad = new Set();
 
   let audioCtx = null;
   let source = null;
@@ -34,18 +40,27 @@
   let limiterNode = null;
   let analyser = null;
   let dataArray = null;
+  let analyserInput = null;
   let currentVideo = null;
   const videoSources = new WeakMap();
+  const MAX_CAPTURED_VIDEOS = 16;
+  const capturedVideos = new Set();
+
+  function atCaptureLimit() {
+    for (const ref of capturedVideos) {
+      if (!ref.deref()) capturedVideos.delete(ref);
+    }
+    return capturedVideos.size >= MAX_CAPTURED_VIDEOS;
+  }
   const unsupportedAudioVideos = new WeakSet();
-  const attachedResumeVideos = new Set();
+  let resumeVideo = null;
   const recordingTapNodes = new Set();
   let isKilled = false;
   let onUserInteractionResume = null;
-  let onVideoPlaybackResume = null;
 
   const AUDIO_KEYS = [
     'audioNormalizer', 'audioBoost', 'bassBoost', 'vocalBoost',
-    'eq60', 'eq250', 'eq1000', 'eq4000', 'eq12000', 'audioReactive'
+    'eq60', 'eq250', 'eq1000', 'eq4000', 'eq12000', 'audioReactive', 'enabled', 'screenXMode'
   ];
 
   function isWatchPageAllowed() {
@@ -111,32 +126,37 @@
     };
   }
 
-  function ensureResumeListenersForVideo(video) {
-    if (!video || attachedResumeVideos.has(video) || typeof video.addEventListener !== 'function') return;
-    if (!onVideoPlaybackResume) {
-      onVideoPlaybackResume = (ev) => {
-        if (audioCtx && audioCtx.state === 'suspended') {
-          Promise.resolve(audioCtx.resume()).catch(() => {});
-        }
-        if (ev && ev.type === 'volumechange' && !isKilled && settings.audioNormalizer) {
-          updateAudioParams();
-        }
-      };
+  const RESUME_EVENTS = ['play', 'playing', 'volumechange'];
+
+  function onVideoPlaybackResume(event) {
+    if (audioCtx?.state === 'suspended') {
+      Promise.resolve(audioCtx.resume()).catch(() => {});
     }
-    video.addEventListener('play', onVideoPlaybackResume, { passive: true });
-    video.addEventListener('playing', onVideoPlaybackResume, { passive: true });
-    video.addEventListener('volumechange', onVideoPlaybackResume, { passive: true });
-    if (!video._cineGlowEncryptedWatched) {
-      video._cineGlowEncryptedWatched = true;
-      video.addEventListener('encrypted', () => {
-        if (!videoSources.has(video)) {
-          unsupportedAudioVideos.add(video);
-        }
-      }, { once: true, passive: true });
+    if (event.type === 'volumechange' && !isKilled && settings.audioNormalizer) {
+      updateAudioParams();
+    }
+  }
+
+  function detachResumeListeners() {
+    if (!resumeVideo) return;
+    for (const type of RESUME_EVENTS) {
+      resumeVideo.removeEventListener(type, onVideoPlaybackResume);
+    }
+    resumeVideo._cineGlowResumeAttached = false;
+    resumeVideo = null;
+  }
+
+  function ensureResumeListenersForVideo(video) {
+    if (video === resumeVideo || typeof video.addEventListener !== 'function') return;
+    detachResumeListeners();
+    for (const type of RESUME_EVENTS) {
+      video.addEventListener(type, onVideoPlaybackResume, { passive: true });
     }
     video._cineGlowResumeAttached = true;
-    video._cineGlowResumeHandler = onVideoPlaybackResume;
-    attachedResumeVideos.add(video);
+    resumeVideo = video;
+    if (!video.paused && audioCtx.state === 'suspended') {
+      Promise.resolve(audioCtx.resume()).catch(() => {});
+    }
   }
 
   function isDspEnabled() {
@@ -155,21 +175,47 @@
     return hasNormalizer || hasVolumeBoost || hasBassBoost || hasVocalBoost || hasEq;
   }
 
-  function needsAudioGraph() {
-    return isDspEnabled() || Boolean(settings.audioReactive);
+  function usesReactiveGlow() {
+    const player = window.CineGlowPlayer;
+    return settings.enabled && settings.audioReactive && !settings.screenXMode &&
+      isWatchPageAllowed() && !player?.isMiniplayer && !player?.isFullscreen;
+  }
+
+  function setAnalyserInput(node) {
+    if (node === analyserInput) return;
+    if (analyserInput) analyserInput.disconnect(analyser);
+    analyserInput = node;
+    if (node) node.connect(analyser);
+  }
+
+  function disconnectActiveSource() {
+    setAnalyserInput(null);
+    if (source) {
+      disconnectRecordingTapsFrom(source);
+      try { source.disconnect(); } catch (_) {}
+    }
+    disconnectRecordingTapsFrom(limiterNode);
+    source = null;
+    sourceUsesDsp = false;
   }
 
   async function loadSettings() {
-    if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled)) return;
+    if (isKilled || window.CineGlowKilled || loadingPreferences) return;
+    loadingPreferences = true;
     try {
       const stored = await chrome.storage.sync.get(AUDIO_KEYS);
+      if (isKilled || window.CineGlowKilled) return;
       for (const k of AUDIO_KEYS) {
-        if (stored[k] !== undefined) settings[k] = stored[k];
+        if (!changedBeforeLoad.has(k) && stored[k] !== undefined) settings[k] = stored[k];
       }
+      changedBeforeLoad.clear();
+      preferencesLoaded = true;
       attachToPlayer();
       updateAudioParams();
     } catch (err) {
       console.warn('[CineGlow Audio] Could not load settings:', err);
+    } finally {
+      loadingPreferences = false;
     }
   }
 
@@ -179,14 +225,18 @@
       let changed = false;
       for (const k of AUDIO_KEYS) {
         if (changes[k] !== undefined) {
-          settings[k] = changes[k].newValue;
+          settings[k] = changes[k].newValue ?? initialSettings[k];
+          if (!preferencesLoaded) changedBeforeLoad.add(k);
           changed = true;
         }
       }
-      if (changed) {
-        attachToPlayer();
-        updateAudioParams();
+      if (!changed) return;
+      if (!preferencesLoaded) {
+        loadSettings();
+        return;
       }
+      attachToPlayer();
+      updateAudioParams();
     }
   };
 
@@ -196,47 +246,39 @@
 
   function initAudio(video, force = false) {
     if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled)) return;
-    if (!video) return;
+    if (!video || (!force && !preferencesLoaded)) return;
+    if (video !== currentVideo) detachResumeListeners();
 
-    const dspActive = isDspEnabled();
-    const graphActive = needsAudioGraph();
+    const useDsp = force || isDspEnabled();
+    const useAnalyser = usesReactiveGlow();
 
-    // If media has DRM/cross-origin restrictions and we haven't created a Web Audio source yet, keep playback native
-    if (!videoSources.has(video) && hasUnsupportedAudioMedia(video)) {
-      if (source) {
-        try { source.disconnect(); } catch (_) {}
-        source = null;
-        sourceUsesDsp = false;
-      }
+    // Leave uncaptured protected or cross-origin media on the native path.
+    if (!videoSources.has(video) && (hasUnsupportedAudioMedia(video) ||
+        (!force && video.paused && video.readyState < 2) ||
+        ((useDsp || useAnalyser) && atCaptureLimit()))) {
+      disconnectActiveSource();
       currentVideo = video;
       return;
     }
 
-    // FP-6.1: Only instantiate AudioContext and mediaElementSource when DSP or audio-reactive glow needs it
-    if (!force && !graphActive) {
+    if (!useDsp && !useAnalyser) {
+      setAnalyserInput(null);
       if (currentVideo === video && !sourceUsesDsp) return;
-      if (source) {
-        disconnectRecordingTapsFrom(source);
-        try { source.disconnect(); } catch (_) {}
-      }
-      if (limiterNode) {
-        disconnectRecordingTapsFrom(limiterNode);
-      }
+      disconnectActiveSource();
       source = videoSources.get(video) || null;
-      if (source && audioCtx) {
+      if (source) {
         source.connect(audioCtx.destination);
         connectRecordingTaps(source);
+        ensureResumeListenersForVideo(video);
       }
       currentVideo = video;
-      sourceUsesDsp = false;
       return;
     }
 
-    // Bypass DynamicsCompressorNode when only audioReactive beat sampling is needed so 5.1/7.1 surround stays intact
-    if (!force && !dspActive && settings.audioReactive && currentVideo === video && source && !sourceUsesDsp) {
+    if (!force && currentVideo === video && source && sourceUsesDsp === useDsp) {
+      setAnalyserInput(useAnalyser ? (useDsp ? limiterNode : source) : null);
       return;
     }
-    if (dspActive && currentVideo === video && source && sourceUsesDsp) return;
 
     try {
       if (!audioCtx) {
@@ -366,7 +408,6 @@
         eqFilter12000.connect(gainNode);
         gainNode.connect(limiterNode);
         limiterNode.connect(audioCtx.destination);
-        limiterNode.connect(analyser);
 
         // Auto-resume AudioContext on user interaction in capture phase so stopPropagation controls still resume
         if (!onUserInteractionResume && typeof window !== 'undefined') {
@@ -382,19 +423,14 @@
         }
       }
 
-      if (source) {
-        disconnectRecordingTapsFrom(source);
-        try {
-          source.disconnect();
-        } catch (_) {}
-        source = null;
-      }
+      disconnectActiveSource();
 
       // Retain and reuse each video's existing MediaElementAudioSourceNode
       let videoSource = videoSources.get(video);
       if (!videoSource) {
         videoSource = audioCtx.createMediaElementSource(video);
         videoSources.set(video, videoSource);
+        capturedVideos.add(new WeakRef(video));
       } else {
         disconnectRecordingTapsFrom(videoSource);
         try {
@@ -402,30 +438,23 @@
         } catch (_) {}
       }
 
-      if (dspActive || force) {
-        disconnectRecordingTapsFrom(videoSource);
+      if (useDsp) {
         videoSource.connect(normalizerGain);
         videoSource.connect(preCompressorGain);
         connectRecordingTaps(limiterNode);
-        sourceUsesDsp = true;
       } else {
-        // Audio-reactive only: preserve native multi-channel stream via direct destination connection
-        disconnectRecordingTapsFrom(limiterNode);
+        // Keep the direct destination route for multichannel audio.
         videoSource.connect(audioCtx.destination);
-        if (analyser) videoSource.connect(analyser);
         connectRecordingTaps(videoSource);
-        sourceUsesDsp = false;
       }
+      setAnalyserInput(useAnalyser ? (useDsp ? limiterNode : videoSource) : null);
+      sourceUsesDsp = useDsp;
 
       source = videoSource;
       currentVideo = video;
       video.cineGlowAudioAttached = true;
 
       ensureResumeListenersForVideo(video);
-      if (!video.paused && audioCtx.state === 'suspended') {
-        Promise.resolve(audioCtx.resume()).catch(() => {});
-      }
-
       updateAudioParams();
     } catch (err) {
       unsupportedAudioVideos.add(video);
@@ -501,21 +530,15 @@
 
   // Hook into the central player manager to find the video element
   function attachToPlayer() {
-    if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled)) return;
-    if (typeof window !== 'undefined' && window.CineGlowPlayer) {
-      const video = window.CineGlowPlayer.video;
-      // Continue routing a previously captured element across YouTube navigation.
-      if (video && (isWatchPageAllowed() || videoSources.has(video))) {
-        initAudio(video);
-      } else if (source) {
-        disconnectRecordingTapsFrom(source);
-        try {
-          source.disconnect();
-        } catch (_) {}
-        source = null;
-        sourceUsesDsp = false;
-        currentVideo = null;
-      }
+    if (isKilled || !preferencesLoaded || window.CineGlowKilled || !window.CineGlowPlayer) return;
+    const video = window.CineGlowPlayer.video;
+    // A captured miniplayer video still needs an audible destination.
+    if (video && (isWatchPageAllowed() || videoSources.has(video))) {
+      initAudio(video);
+    } else {
+      detachResumeListeners();
+      disconnectActiveSource();
+      currentVideo = null;
     }
   }
 
@@ -526,6 +549,7 @@
     if (typeof window !== 'undefined') window.CineGlowKilled = true;
 
     // 1. FP-6.3: Bypass DSP without calling audioCtx.close() and resume suspended context so audio plays natively
+    setAnalyserInput(null);
     if (source && audioCtx) {
       disconnectRecordingTapsFrom(source);
       if (limiterNode) disconnectRecordingTapsFrom(limiterNode);
@@ -568,13 +592,10 @@
       } catch (_) {}
     }
 
-    // 4. Detach video flags and collect all videos before clearing
-    const videosToClean = new Set(attachedResumeVideos);
-    if (currentVideo) {
-      videosToClean.add(currentVideo);
-      currentVideo.cineGlowAudioAttached = false;
-      currentVideo = null;
-    }
+    // 4. Release the active video and its playback listeners.
+    detachResumeListeners();
+    if (currentVideo) currentVideo.cineGlowAudioAttached = false;
+    currentVideo = null;
 
     // 5. Remove window interaction listeners
     if (onUserInteractionResume && typeof window !== 'undefined') {
@@ -587,23 +608,7 @@
       onUserInteractionResume = null;
     }
 
-    // 6. Remove video playback resume listeners from all previously attached videos
-    for (const v of videosToClean) {
-      const handler = v._cineGlowResumeHandler || onVideoPlaybackResume;
-      if (handler && typeof v.removeEventListener === 'function') {
-        try {
-          v.removeEventListener('play', handler, { passive: true });
-          v.removeEventListener('playing', handler, { passive: true });
-          v.removeEventListener('volumechange', handler, { passive: true });
-        } catch (_) {}
-      }
-      v._cineGlowResumeAttached = false;
-      delete v._cineGlowResumeHandler;
-    }
-    attachedResumeVideos.clear();
-    onVideoPlaybackResume = null;
-
-    // 7. Remove player state listener
+    // 6. Remove player state listener
     if (typeof window !== 'undefined' && window.CineGlowPlayer && typeof window.CineGlowPlayer.removeEventListener === 'function') {
       try {
         window.CineGlowPlayer.removeEventListener('state-change', attachToPlayer);

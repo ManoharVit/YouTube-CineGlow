@@ -17,12 +17,12 @@
       <div class="brand-meta">
         <div class="brand-title-row">
           <h1 class="brand-title">CineGlow</h1>
-          <span class="header-version-pill">v3.0.1</span>
+          <span class="header-version-pill">v3.1.0</span>
         </div>
         <div class="hero-label-row">
           <span class="hero-title" id="heroTitle">Ambient Lighting</span>
           <span class="hero-status-sep" aria-hidden="true">·</span>
-          <span class="hero-status-tag" id="masterStatusTag">ACTIVE</span>
+          <span class="hero-status-tag" id="masterStatusTag" aria-live="polite">CHECKING</span>
         </div>
       </div>
     </div>
@@ -64,7 +64,10 @@
           </label>
         </div>
 
-        <p class="screenx-lock-note" id="screenXLockNote" hidden>Turn off ScreenX for custom tuning.</p>
+        <p class="screenx-lock-note" id="screenXLockNote">
+          Classic uses your saved glow settings.
+        </p>
+        <button type="button" class="note-reload-btn" id="useClassicGlow" hidden>Use Classic tuning</button>
 
         <div class="preset-row screenx-lockable">
           <span class="preset-row-label" id="glowPresetsLabel">
@@ -235,7 +238,7 @@
         <div class="control-row">
           <div class="row-info">
             <span class="row-title" id="theaterTitle">Clean Theater Mode</span>
-            <span class="row-desc">Auto-hide header in Theater mode</span>
+            <span class="row-desc">Enlarges the player and hides the header, recommendations, description and comments. Live chat stays available.</span>
           </div>
           <label class="switch modern-switch" for="hideInTheater">
             <input type="checkbox" id="hideInTheater" aria-labelledby="theaterTitle">
@@ -371,7 +374,7 @@
         <div class="info-note" id="codecReloadNote" hidden>
           <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           <span>Reload YouTube tab to apply codec changes.</span>
-          <button type="button" id="codecReloadBtn" class="note-reload-btn" title="Reload active YouTube tab">Reload</button>
+          <button type="button" id="codecReloadBtn" class="note-reload-btn" disabled title="Reload active YouTube tab">Reload</button>
         </div>
 
         <div class="section-footer-row">
@@ -483,8 +486,8 @@
       <div class="section-body">
         <div class="info-note">
           <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          <span>Reload tab for changes.</span>
-          <button type="button" id="reloadTabBtn" class="note-reload-btn" title="Reload active YouTube tab">Reload</button>
+          <span>Reload a supported YouTube tab if changes need a refresh.</span>
+          <button type="button" id="reloadTabBtn" class="note-reload-btn" disabled title="Reload active YouTube tab">Reload</button>
         </div>
 
         <div class="sub-header">
@@ -584,9 +587,12 @@
         </div>
 
         <div class="control-row">
-          <span class="row-title" id="adblockTitle">Ad Blocker</span>
+          <div class="row-info">
+            <span class="row-title" id="adblockTitle">Ad Blocker</span>
+            <span class="row-desc" id="adblockHelp">If an ad or countdown continues, use YouTube’s Skip button when it appears.</span>
+          </div>
           <label class="switch modern-switch" for="adblockEnabled">
-            <input type="checkbox" id="adblockEnabled" aria-labelledby="adblockTitle">
+            <input type="checkbox" id="adblockEnabled" aria-labelledby="adblockTitle" aria-describedby="adblockHelp">
             <span class="track"><span class="thumb"></span></span>
           </label>
         </div>

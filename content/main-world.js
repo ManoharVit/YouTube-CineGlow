@@ -18,6 +18,11 @@
   let qualityResumePending = false;
   let lastUpdatedPageData = null;
   let lastUpdatedPageVideoId = null;
+  let hideAiEnabled = false;
+  let feedLocation = null;
+  let lastFeedPageData = null;
+  let lastFeedInitialData = null;
+  const changedFeedCards = new Set();
   let configTimers = [];
 
   const MAIN_SKIP_BUTTON_SELECTOR = [
@@ -466,12 +471,17 @@
 
   // Temporary bootstrap observer that self-disconnects the instant #movie_player mounts
   function startBootstrapObserver() {
-    if (isKilled || !adBlockEnabled || observedPlayer || typeof MutationObserver === 'undefined') return;
+    if (isKilled || !adBlockEnabled || typeof MutationObserver === 'undefined') return;
     const existing = getPlayerElement();
     if (existing) {
       attachPlayerObserver(existing);
       return;
     }
+    if (bootstrapObserver) return;
+    adMutationObserver?.disconnect();
+    observedPlayer = null;
+    const root = document.body || document.documentElement;
+    if (!root) return;
     bootstrapObserver = new MutationObserver(() => {
       const p = getPlayerElement();
       if (p) {
@@ -479,10 +489,7 @@
         refreshBranding();
       }
     });
-    const root = document.body || document.documentElement;
-    if (root) {
-      bootstrapObserver.observe(root, { childList: true, subtree: true });
-    }
+    bootstrapObserver.observe(root, { childList: true, subtree: true });
   }
 
   // --- MAIN-world Polymer Theater Sync (readable only in MAIN world) ---
@@ -796,30 +803,45 @@
     }
   }
 
+  function handleFeedCardChanged(event) {
+    if (hideAiEnabled && event.target?.matches?.(FEED_CARD_SELECTOR)) changedFeedCards.add(event.target);
+  }
+
   function inspectAndEmitFeedAiDisclosures() {
-    if (isKilled) return;
+    if (isKilled || !hideAiEnabled) return;
     const disclosedIds = new Set();
-
-    try {
-      if (typeof document.querySelectorAll === 'function') {
-        const cards = document.querySelectorAll(FEED_CARD_SELECTOR);
-        for (const card of cards) {
-          if (disclosedIds.size >= MAX_FEED_DISCLOSED_IDS) break;
-          const data = card?.data;
-          if (!data || typeof data !== 'object') continue;
-          const vid = extractFeedItemVideoId(data);
-          if (vid) {
-            if (findOfficialAiDisclosure(data)) disclosedIds.add(vid);
-          } else {
-            collectDisclosedFeedIdsFromTree(data, disclosedIds);
-          }
+    const href = window.location.href;
+    // The isolated script identifies changed DOM cards. MAIN can read their Polymer data.
+    const cards = feedLocation !== href
+      ? document.querySelectorAll?.(FEED_CARD_SELECTOR) || []
+      : Array.from(changedFeedCards);
+    changedFeedCards.clear();
+    feedLocation = href;
+    for (const card of cards) {
+      if (disclosedIds.size >= MAX_FEED_DISCLOSED_IDS) break;
+      if (card.isConnected === false) continue;
+      try {
+        const data = card.data;
+        if (!data || typeof data !== 'object') continue;
+        const vid = extractFeedItemVideoId(data);
+        if (vid) {
+          if (findOfficialAiDisclosure(data)) disclosedIds.add(vid);
+        } else {
+          collectDisclosedFeedIdsFromTree(data, disclosedIds);
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
 
     try {
-      if (lastUpdatedPageData) collectDisclosedFeedIdsFromTree(lastUpdatedPageData, disclosedIds);
-      if (window.ytInitialData) collectDisclosedFeedIdsFromTree(window.ytInitialData, disclosedIds);
+      if (lastUpdatedPageData && lastFeedPageData !== lastUpdatedPageData) {
+        lastFeedPageData = lastUpdatedPageData;
+        collectDisclosedFeedIdsFromTree(lastFeedPageData, disclosedIds);
+      }
+      const initialData = window.ytInitialData;
+      if (initialData && lastFeedInitialData !== initialData) {
+        lastFeedInitialData = initialData;
+        collectDisclosedFeedIdsFromTree(initialData, disclosedIds);
+      }
     } catch (_) {}
 
     window.postMessage({
@@ -838,7 +860,7 @@
   }
 
   function inspectAndEmitAiDisclosure() {
-    if (isKilled) return;
+    if (isKilled || !hideAiEnabled) return;
     const videoId = getCurrentWatchVideoId();
     if (!videoId) {
       window.postMessage({ type: 'CINEGLOW_AI_DISCLOSURE_RESPONSE', videoId: null, disclosed: false, reason: null }, window.location.origin);
@@ -887,6 +909,7 @@
 
   function handleNavigateStart() {
     if (isKilled) return;
+    cancelQualityRetry();
     resetNavPlaybackTracking();
   }
 
@@ -900,8 +923,6 @@
     refreshBranding();
     syncTheaterState();
     scheduleNavRecovery();
-    inspectAndEmitAiDisclosure();
-    inspectAndEmitFeedAiDisclosures();
   }
 
   function handlePageDataUpdated(e) {
@@ -909,14 +930,14 @@
     if (resp && typeof resp === 'object') {
       lastUpdatedPageData = resp;
       lastUpdatedPageVideoId = extractPayloadVideoId(resp) || getCurrentWatchVideoId();
+      // Polymer may reuse its response object for a new page-data event.
+      lastFeedPageData = null;
     }
     syncTheaterState();
     if (window.location?.href && window.location.href !== lastNavLocation) {
       resetNavPlaybackTracking();
       scheduleNavRecovery();
     }
-    inspectAndEmitAiDisclosure();
-    inspectAndEmitFeedAiDisclosures();
   }
 
   const NON_PAUSE_PLAYER_CONTROLS = [
@@ -977,6 +998,7 @@
     if (player && !player.contains(target)) return;
 
     if (e.type === 'ended') {
+      if (deferredQuality?.video === target) deferredQuality = null;
       sawVideoEnded = true;
       return;
     }
@@ -986,10 +1008,26 @@
       return;
     }
 
+    if (qualityOverride?.pending && qualityOverride.player === player && !isAdActive(player)) {
+      try {
+        const q = player.getPlaybackQuality?.();
+        if (q === qualityOverride.quality) qualityOverride.pending = false;
+        else if (q && q !== qualityOverride.before) {
+          qualityOverride = null;
+          qualityResumePending = false;
+        }
+      } catch (_) {}
+    }
     if (e.type === 'timeupdate') {
       if (!target.paused && target.currentTime > 0.5) {
         hasPlayedCurrentNav = true;
         qualityResumePending = false;
+      }
+      const pending = deferredQuality;
+      if (pending?.video === target && !target.paused && !target.seeking &&
+          target.currentTime >= QUALITY_START_SECONDS) {
+        deferredQuality = null;
+        tryQuality(pending.quality, pending.id, pending.attempt, pending.player, target);
       }
       return;
     }
@@ -1101,11 +1139,61 @@
     }
   }
 
+  const QUALITY_START_SECONDS = 6;
+  let deferredQuality = null;
+  let qualityOverride = null;
+  let retryQualityTimer = null;
+
+  function cancelQualityRetry() {
+    deferredQuality = null;
+    clearTimeout(retryQualityTimer);
+    retryQualityTimer = null;
+  }
+
+  function onQualityChoice(e) {
+    if (!e.isTrusted || !e.target?.closest?.('.ytp-quality-menu .ytp-menuitem')) return;
+    cancelQualityRetry();
+    qualityOverride = null;
+    qualityResumePending = false;
+  }
+
+  function releaseQualityOverride() {
+    cancelQualityRetry();
+    qualityResumePending = false;
+    const override = qualityOverride;
+    qualityOverride = null;
+    if (!override) return;
+    try {
+      const selected = override.player.getPlaybackQuality?.();
+      if (selected === override.quality || (override.pending && selected === override.before)) {
+        override.player.setPlaybackQualityRange('auto', 'auto');
+      }
+    } catch (_) {}
+  }
+
   function handleQualityMessage(event) {
     if (isKilled || !isTrustedSameWindowMessage(event) || event.data?.type !== 'AURA_SET_QUALITY') return;
-    let quality = event.data.quality;
+    const id = getCurrentWatchVideoId();
+    if (event.data.videoId && event.data.videoId !== id) return;
+    if (event.data.release === true) {
+      releaseQualityOverride();
+      return;
+    }
+    cancelQualityRetry();
+    if (event.data.cancelRetry) return;
+    tryQuality(event.data.quality, id);
+  }
+
+  function tryQuality(quality, id, attempt = 0, original = null, media = null) {
+    if (isKilled || id !== getCurrentWatchVideoId()) return;
+    const path = window.location.pathname;
+    const hasWatchPlayer = path === '/watch' || path.startsWith('/watch/') ||
+      /^\/live\/[a-zA-Z0-9_-]{11}/.test(path);
+    if (typeof quality !== 'string' || !hasWatchPlayer) return;
     const player = document.getElementById('movie_player');
 
+    const video = player?.querySelector('video');
+    if ((original && original !== player) || (media && video !== media) || isAdActive(player)) return;
     if (player && typeof player.setPlaybackQualityRange === 'function') {
       try {
         if (quality === 'highres' && typeof player.getAvailableQualityLevels === 'function') {
@@ -1113,19 +1201,35 @@
           const best = levels.find((q) => q !== 'auto' && q !== 'highres');
           if (best) quality = best;
         }
-        const currentQuality = typeof player.getPlaybackQuality === 'function' ? player.getPlaybackQuality() : null;
-        if (currentQuality === quality) return;
-        const video = (player && player.querySelector('video')) || document.querySelector('video.html5-main-video') || document.querySelector('video');
+        const currentQuality = player.getPlaybackQuality?.();
+        // An early resolution change can restart YouTube playback from zero.
+        if (currentQuality !== quality && path.startsWith('/watch') &&
+            Number.isFinite(video?.duration) && video.currentTime > 0 &&
+            video.currentTime < QUALITY_START_SECONDS) {
+          if (video.duration > QUALITY_START_SECONDS) {
+            deferredQuality = { quality, id, attempt, player, video };
+          }
+          return;
+        }
+        if (currentQuality === quality && qualityOverride?.player === player &&
+            qualityOverride.quality === quality) return;
+        if (qualityOverride?.player !== player) releaseQualityOverride();
         if (video && (!video.paused || (!hasPlayedCurrentNav && !userPausedCurrentNav && Date.now() < navAutoStartUntil))) {
           qualityResumePending = true;
         }
         player.setPlaybackQualityRange(quality, quality);
-        if (typeof player.setPlaybackQuality === 'function') {
+        qualityOverride = { player, quality, before: currentQuality, pending: true };
+        if (currentQuality !== quality && typeof player.setPlaybackQuality === 'function') {
           player.setPlaybackQuality(quality);
         }
+        qualityOverride.pending = player.getPlaybackQuality?.() !== quality;
       } catch (err) {
+        qualityResumePending = false;
         console.error('[Aura Main World] Quality setting error:', err);
       }
+    } else if (attempt < 3) {
+      retryQualityTimer = setTimeout(() => tryQuality(quality, id, attempt + 1, player, video),
+        [200, 500, 1000][attempt]);
     }
   }
 
@@ -1180,7 +1284,15 @@
 
   function handleAiDisclosureMessage(event) {
     if (isKilled || !isTrustedSameWindowMessage(event)) return;
-    if (event.data?.type === 'CINEGLOW_CHECK_AI_DISCLOSURE') {
+    if (event.data?.type === 'CINEGLOW_SET_HIDE_AI_STATE') {
+      hideAiEnabled = event.data.enabled === true;
+      if (!hideAiEnabled) {
+        feedLocation = null;
+        lastFeedPageData = null;
+        lastFeedInitialData = null;
+        changedFeedCards.clear();
+      }
+    } else if (event.data?.type === 'CINEGLOW_CHECK_AI_DISCLOSURE') {
       inspectAndEmitAiDisclosure();
     } else if (event.data?.type === 'CINEGLOW_CHECK_FEED_AI_DISCLOSURES') {
       inspectAndEmitFeedAiDisclosures();
@@ -1192,6 +1304,11 @@
     isKilled = true;
     lastUpdatedPageData = null;
     lastUpdatedPageVideoId = null;
+    lastFeedPageData = null;
+    lastFeedInitialData = null;
+    changedFeedCards.clear();
+    hideAiEnabled = false;
+    releaseQualityOverride();
     clearTimeout(theaterTimer);
     clearNavRecoveryTimers();
     removeAdHooks();
@@ -1218,9 +1335,11 @@
 
   function detachPageListeners() {
     document.documentElement?.removeAttribute('data-cineglow-theater');
+    document.removeEventListener('click', onQualityChoice, true);
     window.removeEventListener('message', handleQualityMessage);
     window.removeEventListener('message', handleStatsMessage);
     window.removeEventListener('message', handleAiDisclosureMessage);
+    document.removeEventListener('cineglow:ai-feed-card-changed', handleFeedCardChanged);
     window.removeEventListener('message', handleForceSkipMessage);
     window.removeEventListener('message', handleAdBlockStateMessage);
     window.removeEventListener('message', handlePreferredSpeedMessage);
@@ -1241,9 +1360,11 @@
     window.removeEventListener('keydown', handleUserPauseKeydown, true);
   }
 
+  document.addEventListener('click', onQualityChoice, true);
   window.addEventListener('message', handleQualityMessage);
   window.addEventListener('message', handleStatsMessage);
   window.addEventListener('message', handleAiDisclosureMessage);
+  document.addEventListener('cineglow:ai-feed-card-changed', handleFeedCardChanged);
   window.addEventListener('message', handleForceSkipMessage);
   window.addEventListener('message', handleAdBlockStateMessage);
   window.addEventListener('message', handlePreferredSpeedMessage);
