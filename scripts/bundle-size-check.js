@@ -22,7 +22,9 @@ function dirSize(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) total += dirSize(full);
-    else if (entry.name !== '.DS_Store') total += fs.statSync(full).size;
+    else if (entry.name !== '.DS_Store' && entry.name !== 'README.md') {
+      total += fs.statSync(full).size;
+    }
   }
   return total;
 }

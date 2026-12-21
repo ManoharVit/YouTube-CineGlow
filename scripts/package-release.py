@@ -29,6 +29,8 @@ def main():
     paths = subprocess.check_output(["git", "ls-files", "-z", "--", *REQUIRED, *DIRS], cwd=ROOT)
     files = {}
     for name in sorted(paths.decode().split("\0")[:-1]):
+        if name.endswith("/README.md"):
+            continue
         src = ROOT / name
         if name not in REQUIRED and (src.suffix not in ASSETS or any(p.startswith(".") for p in Path(name).parts)):
             raise SystemExit(f"Unexpected release asset: {name}")

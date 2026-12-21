@@ -134,6 +134,11 @@ describe('Manifest & Packaging QA Checks (MAN-01 through MAN-06)', () => {
       .split(/\r?\n/)
       .filter(Boolean);
 
+    assert.deepStrictEqual(
+      zipEntries.filter(name => path.posix.basename(name) === 'README.md'),
+      ['README.md']
+    );
+
     const forbiddenPatterns = [
       /\.map$/i,
       /(^|\/)\.env(\.|$)/i,
