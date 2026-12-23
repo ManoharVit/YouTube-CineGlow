@@ -1,6 +1,33 @@
 // test/helpers/mock-dom.js
 // Lightweight in-memory DOM, Web Audio, and Chrome API mocks for testing
 
+// None of the optional service hosts are granted on a new Chrome profile.
+function mockPermissions() {
+  const origins = new Set();
+  const listeners = new Set();
+  return {
+    _origins: origins,
+    _allow: false,
+    contains: async request => request.origins.every(origin => origins.has(origin)),
+    async request(request) {
+      if (!this._allow) return false;
+      for (const origin of request.origins) origins.add(origin);
+      return true;
+    },
+    async remove(request) {
+      const removed = request.origins.filter(origin => origins.delete(origin));
+      if (removed.length) {
+        for (const listener of listeners) listener({ origins: removed });
+      }
+      return removed.length > 0;
+    },
+    onRemoved: {
+      addListener: fn => listeners.add(fn),
+      removeListener: fn => listeners.delete(fn)
+    }
+  };
+}
+
 class MockAudioParam {
   constructor(initialValue = 0) {
     this.value = initialValue;
@@ -694,6 +721,7 @@ function setupMockEnvironment(initialUrl = 'https://www.youtube.com/watch?v=dQw4
   };
 
   const mockChrome = {
+    permissions: mockPermissions(),
     storage: {
       sync: {
         _data: {},
@@ -746,7 +774,10 @@ function setupMockEnvironment(initialUrl = 'https://www.youtube.com/watch?v=dQw4
           }
           return { ...mockChrome.storage.local._data };
         },
-        set: async (items) => Object.assign(mockChrome.storage.local._data, items)
+        set: async (items) => Object.assign(mockChrome.storage.local._data, items),
+        remove: async keys => {
+          for (const key of [keys].flat()) delete mockChrome.storage.local._data[key];
+        }
       },
       managed: {
         _data: {},
@@ -886,6 +917,7 @@ function setupMockEnvironment(initialUrl = 'https://www.youtube.com/watch?v=dQw4
 }
 
 module.exports = {
+  mockPermissions,
   MockStyle,
   MockAudioParam,
   MockAudioNode,

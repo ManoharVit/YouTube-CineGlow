@@ -26,6 +26,13 @@ let policyState = {
 let hydrationPromise = null;
 let hasHydratedPolicyState = false;
 const managedChangedKeys = new Set();
+const activeLookups = new Set();
+
+function abortLookups(type) {
+  for (const request of activeLookups) {
+    if (!type || request.type === type) request.controller.abort();
+  }
+}
 
 function persistPolicyStateToSession() {
   if (!hasHydratedPolicyState) return;
@@ -67,6 +74,7 @@ async function getPolicyState() {
 
 function savePolicyState(nextState) {
   policyState = { ...policyState, ...nextState };
+  if (policyState.killSwitchActive || policyState.thirdPartyAPIsDisabled) abortLookups();
   persistPolicyStateToSession();
 }
 
@@ -89,6 +97,16 @@ function setAdblockRulesetEnabled(enable) {
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local') {
+    if (changes.auraKillSwitchActive?.newValue === true) abortLookups();
+    for (const [type, key] of Object.entries(LOOKUP_KEYS)) {
+      const change = changes[CINEGLOW_LOOKUPS[key].consentKey];
+      if (change && change.newValue !== true) abortLookups(type);
+    }
+    const annotations = changes[CINEGLOW_LOOKUPS.restoreAnnotations.consentKey];
+    if (annotations && annotations.newValue !== true) return clearAnnotationCache();
+  }
+
   if (area === 'sync' && 'adblockEnabled' in changes) {
     const userPref = changes.adblockEnabled.newValue === true;
     return (async () => {
@@ -396,14 +414,27 @@ function enqueueAnnotationCacheOp(fn) {
   return next;
 }
 
-function getCachedAnnotation(cacheKey) {
+function isAnnotationKey(key) {
+  return typeof key === 'string' && /^ar_[a-zA-Z0-9_-]{11}$/.test(key);
+}
+
+function clearAnnotationCache() {
+  // Serialize deletion behind any write that was already in progress.
   return enqueueAnnotationCacheOp(async () => {
+    const local = chrome.storage.local;
+    const keys = local.getKeys ? await local.getKeys() : Object.keys(await local.get(null));
+    await local.remove([...keys.filter(isAnnotationKey), 'ar_cache_keys']);
+  }).catch(() => console.warn('[CineGlow] Could not clear the annotation cache'));
+}
+
+function getCachedAnnotation(cacheKey, request) {
+  return enqueueAnnotationCacheOp(async () => {
+    await requireOptIn(request);
     try {
-      if (!chrome.storage?.local) return null;
       const data = await chrome.storage.local.get([cacheKey, 'ar_cache_keys']);
       if (data?.[cacheKey]) {
         const keys = Array.isArray(data.ar_cache_keys)
-          ? data.ar_cache_keys.filter((k) => k !== cacheKey)
+          ? data.ar_cache_keys.filter((k) => isAnnotationKey(k) && k !== cacheKey)
           : [];
         keys.push(cacheKey);
         await chrome.storage.local.set({ ar_cache_keys: keys }).catch(() => {});
@@ -414,19 +445,19 @@ function getCachedAnnotation(cacheKey) {
   });
 }
 
-function setCachedAnnotation(cacheKey, xml) {
+function setCachedAnnotation(cacheKey, xml, request) {
   return enqueueAnnotationCacheOp(async () => {
+    await requireOptIn(request);
     try {
-      if (!chrome.storage?.local) return;
       const data = await chrome.storage.local.get('ar_cache_keys');
       let keys = Array.isArray(data?.ar_cache_keys)
-        ? data.ar_cache_keys.filter((k) => k !== cacheKey)
+        ? data.ar_cache_keys.filter((k) => isAnnotationKey(k) && k !== cacheKey)
         : null;
 
       if (!keys) {
         const allLocal = await chrome.storage.local.get(null).catch(() => ({}));
         keys = Object.keys(allLocal).filter(
-          (k) => k.startsWith('ar_') && k !== 'ar_cache_keys' && k !== cacheKey
+          (k) => isAnnotationKey(k) && k !== cacheKey
         );
       }
       keys.push(cacheKey);
@@ -442,9 +473,11 @@ function setCachedAnnotation(cacheKey, xml) {
       if (keysToRemove.length > 0) {
         await chrome.storage.local.remove(keysToRemove).catch(() => {});
       }
-      await chrome.storage.local.set({ [cacheKey]: xml, ar_cache_keys: keys });
-    } catch (err) {
-      console.error('[Aura] Failed to cache annotation:', err);
+      if (!request.controller.signal.aborted) {
+        await chrome.storage.local.set({ [cacheKey]: xml, ar_cache_keys: keys });
+      }
+    } catch {
+      if (!request.controller.signal.aborted) console.warn('[CineGlow] Annotation cache write failed');
     }
   });
 }
@@ -482,47 +515,51 @@ const LOOKUP_KEYS = {
   FETCH_ANNOTATIONS: 'restoreAnnotations'
 };
 
-async function requireOptIn(type) {
-  const key = LOOKUP_KEYS[type];
-  const [prefs, managed, local] = await Promise.all([
-    chrome.storage.sync.get(key),
+chrome.permissions?.onRemoved?.addListener(async ({ origins = [] }) => {
+  const removed = [];
+  for (const [type, key] of Object.entries(LOOKUP_KEYS)) {
+    const service = CINEGLOW_LOOKUPS[key];
+    if (!origins.includes(service.origin)) continue;
+    abortLookups(type);
+    removed.push(service.consentKey);
+  }
+  if (!removed.length) return;
+  try {
+    await chrome.storage.local.remove(removed);
+  } catch {
+    console.warn('[CineGlow] Could not remove a local approval');
+  }
+});
+
+// A sync setting or a retained Chrome host grant alone is never consent.
+async function requireOptIn(request) {
+  const service = CINEGLOW_LOOKUPS[LOOKUP_KEYS[request.type]];
+  const [granted, managed, local] = await Promise.all([
+    chrome.permissions.contains({ origins: [service.origin] }),
     chrome.storage.managed?.get(['DisableThirdPartyAPIs', 'KillSwitch']),
-    chrome.storage.local?.get('auraKillSwitchActive')
+    chrome.storage.local.get([service.consentKey, 'auraKillSwitchActive'])
   ]);
-  if (prefs?.[key] !== true || managed?.DisableThirdPartyAPIs || managed?.KillSwitch ||
-      local?.auraKillSwitchActive || policyState.killSwitchActive || policyState.thirdPartyAPIsDisabled) {
+  if (request.controller.signal.aborted || granted !== true || local?.[service.consentKey] !== true ||
+      managed?.DisableThirdPartyAPIs || managed?.KillSwitch || local.auraKillSwitchActive ||
+      policyState.killSwitchActive || policyState.thirdPartyAPIsDisabled) {
     throw new Error('Lookup disabled');
   }
 }
 
-async function fetchLookup(type, url, options) {
-  const beforeAttempt = () => requireOptIn(type);
+async function fetchLookup(request, url) {
+  const beforeAttempt = () => requireOptIn(request);
+  const options = {
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    redirect: 'error',
+    signal: request.controller.signal
+  };
+  if (request.type !== 'FETCH_ANNOTATIONS') options.cache = 'no-cache';
   if (typeof fetchWithBackoff === 'function') {
     return fetchWithBackoff(url, options, { beforeAttempt });
   }
   await beforeAttempt();
   return fetch(url, options);
-}
-
-async function authorizeApiMessage(sendResponse, type) {
-  const state = await getPolicyState();
-  if (state.killSwitchActive) {
-    sendResponse({
-      success: false,
-      error: 'Extension disabled by emergency kill-switch',
-      killed: true
-    });
-    return null;
-  }
-  if (state.thirdPartyAPIsDisabled) {
-    sendResponse({
-      success: false,
-      error: 'Blocked by enterprise policy'
-    });
-    return null;
-  }
-  await requireOptIn(type);
-  return state;
 }
 
 const EXCLUDED_YT_HOSTS = new Set([
@@ -571,11 +608,78 @@ function isAuthorizedSender(sender) {
   return true;
 }
 
-function createFetchSignal() {
-  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-    return AbortSignal.timeout(FETCH_TIMEOUT_MS);
+async function readLookup(message, request) {
+  const { type, videoId } = message;
+  const idPattern = type === 'FETCH_ANNOTATIONS' ? STRICT_YT_VIDEO_ID_RE : VIDEO_ID_RE;
+  if (typeof videoId !== 'string' || !idPattern.test(videoId)) {
+    return { success: false, error: 'Invalid video ID' };
   }
-  return undefined;
+
+  if (type === 'FETCH_SPONSOR_BLOCK') {
+    const allowed = Array.isArray(message.categories)
+      ? message.categories.filter(c => ALLOWED_SPONSOR_CATEGORIES.has(c)).slice(0, 8)
+      : [];
+    const categories = allowed.length ? allowed : ['sponsor', 'selfpromo', 'interaction'];
+    const url = `https://sponsor.ajay.app/api/skipSegments?videoID=${encodeURIComponent(videoId)}&categories=${encodeURIComponent(JSON.stringify(categories))}`;
+    const resp = await fetchLookup(request, url);
+    if (resp.status === 404) return { success: true, segments: [] };
+    if (!resp.ok) return { success: false, status: resp.status };
+    const data = await resp.json();
+    return { success: true, segments: Array.isArray(data) ? data : [] };
+  }
+
+  if (type === 'FETCH_DISLIKES') {
+    const url = `https://returnyoutubedislikeapi.com/votes?videoId=${encodeURIComponent(videoId)}`;
+    const resp = await fetchLookup(request, url);
+    if (!resp.ok) return { success: false, status: resp.status };
+    return { success: true, data: await resp.json() };
+  }
+
+  const cacheKey = `ar_${videoId}`;
+  const cachedXml = await getCachedAnnotation(cacheKey, request);
+  if (typeof cachedXml === 'string' && cachedXml &&
+      new TextEncoder().encode(cachedXml).length <= MAX_XML_BYTES) {
+    return { success: true, xml: cachedXml, cached: true };
+  }
+
+  const dir = videoId[0] === '-' ? '-/ar-' : videoId[0];
+  const url = `${GCS_BUCKET_BASE}/annotations/${dir}/${videoId.substring(0, 3)}/${videoId}.xml.gz`;
+  const resp = await fetchLookup(request, url);
+  if (!resp.ok) return { success: false, status: resp.status };
+  const xml = await readPossiblyGzippedText(resp);
+  if (xml) await setCachedAnnotation(cacheKey, xml, request);
+  return { success: true, xml, cached: false };
+}
+
+async function handleLookup(message, sendResponse) {
+  // Revocation permanently aborts this request, even if consent is restored before it resolves.
+  const request = { type: message.type, controller: new AbortController() };
+  activeLookups.add(request);
+  const timer = setTimeout(() => request.controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const state = await getPolicyState();
+    if (state.killSwitchActive) {
+      sendResponse({ success: false, error: 'Extension disabled by emergency kill-switch', killed: true });
+      return;
+    }
+    if (state.thirdPartyAPIsDisabled) {
+      sendResponse({ success: false, error: 'Blocked by enterprise policy' });
+      return;
+    }
+    await requireOptIn(request);
+    const response = await readLookup(message, request);
+    await requireOptIn(request);
+    sendResponse(response);
+  } catch (err) {
+    // Never expose a URL, video ID or fragments of a malformed remote payload.
+    const safeErrors = ['Annotations too large', 'Invalid annotation UTF-8', 'Lookup disabled'];
+    const error = safeErrors.includes(err?.message) ? err.message :
+      err instanceof SyntaxError ? 'Unexpected token in lookup response' : 'Failed to fetch';
+    sendResponse({ success: false, error });
+  } finally {
+    clearTimeout(timer);
+    activeLookups.delete(request);
+  }
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -592,109 +696,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
-  if (message.type === 'FETCH_SPONSOR_BLOCK') {
-    (async () => {
-      try {
-        if (!(await authorizeApiMessage(sendResponse, message.type))) return;
-        const videoId = message.videoId;
-        if (!videoId || typeof videoId !== 'string' || !VIDEO_ID_RE.test(videoId)) {
-          sendResponse({ success: false, error: 'Invalid video ID' });
-          return;
-        }
-        const filteredCategories = Array.isArray(message.categories)
-          ? message.categories.filter((c) => typeof c === 'string' && ALLOWED_SPONSOR_CATEGORIES.has(c)).slice(0, 8)
-          : [];
-        const categories = filteredCategories.length > 0
-          ? filteredCategories
-          : ['sponsor', 'selfpromo', 'interaction'];
-        const url = `https://sponsor.ajay.app/api/skipSegments?videoID=${encodeURIComponent(videoId)}&categories=${encodeURIComponent(JSON.stringify(categories))}`;
-        const signal = createFetchSignal();
-        const fetchOpts = signal ? { cache: 'no-cache', signal } : { cache: 'no-cache' };
-        const resp = await fetchLookup(message.type, url, fetchOpts);
-        if (resp.status === 404) {
-          sendResponse({ success: true, segments: [] });
-          return;
-        }
-        if (!resp.ok) {
-          sendResponse({ success: false, status: resp.status });
-          return;
-        }
-        const data = await resp.json();
-        sendResponse({ success: true, segments: Array.isArray(data) ? data : [] });
-      } catch (err) {
-        sendResponse({ success: false, error: err?.message || 'Unexpected background error' });
-      }
-    })();
-    return true;
-  }
-
-  if (message.type === 'FETCH_DISLIKES') {
-    (async () => {
-      try {
-        if (!(await authorizeApiMessage(sendResponse, message.type))) return;
-        const videoId = message.videoId;
-        if (!videoId || typeof videoId !== 'string' || !VIDEO_ID_RE.test(videoId)) {
-          sendResponse({ success: false, error: 'Invalid video ID' });
-          return;
-        }
-        const signal = createFetchSignal();
-        const fetchOpts = signal ? { cache: 'no-cache', signal } : { cache: 'no-cache' };
-        const resp = await fetchLookup(message.type, `https://returnyoutubedislikeapi.com/votes?videoId=${encodeURIComponent(videoId)}`, fetchOpts);
-        if (!resp.ok) {
-          sendResponse({ success: false, status: resp.status });
-          return;
-        }
-        const data = await resp.json();
-        sendResponse({ success: true, data });
-      } catch (err) {
-        sendResponse({ success: false, error: err?.message || 'Unexpected background error' });
-      }
-    })();
-    return true;
-  }
-
-  if (message.type === 'FETCH_ANNOTATIONS') {
-    (async () => {
-      try {
-        if (!(await authorizeApiMessage(sendResponse, message.type))) return;
-        const videoId = message.videoId;
-        if (!videoId || typeof videoId !== 'string' || !STRICT_YT_VIDEO_ID_RE.test(videoId)) {
-          sendResponse({ success: false, error: 'Invalid video ID' });
-          return;
-        }
-        const cacheKey = `ar_${videoId}`;
-        const cachedXml = await getCachedAnnotation(cacheKey);
-        if (typeof cachedXml === 'string' && cachedXml &&
-            new TextEncoder().encode(cachedXml).length <= MAX_XML_BYTES) {
-          await requireOptIn(message.type);
-          sendResponse({ success: true, xml: cachedXml, cached: true });
-          return;
-        }
-
-        const dir = videoId[0] === '-' ? '-/ar-' : videoId[0];
-        const url = `${GCS_BUCKET_BASE}/annotations/${dir}/${videoId.substring(0, 3)}/${videoId}.xml.gz`;
-
-        const signal = createFetchSignal();
-        const resp = await fetchLookup(message.type, url, { signal });
-        if (!resp.ok) {
-          sendResponse({ success: false, status: resp.status });
-          return;
-        }
-
-        const xml = await readPossiblyGzippedText(resp);
-        await requireOptIn(message.type);
-        if (xml) {
-          await setCachedAnnotation(cacheKey, xml);
-        }
-        sendResponse({ success: true, xml, cached: false });
-      } catch (err) {
-        sendResponse({ success: false, error: err?.message || 'Unexpected background error' });
-      }
-    })();
-    return true;
-  }
-
-  return false;
+  if (!Object.hasOwn(LOOKUP_KEYS, message.type)) return false;
+  handleLookup(message, sendResponse);
+  return true;
 });
 
 async function ensurePolicySyncAlarm() {
@@ -768,7 +772,24 @@ async function initializeInstallPreferences(reason) {
   if (Object.keys(missing).length) await chrome.storage.sync.set(missing);
 }
 
+// Chrome can retain host grants that were required in earlier versions.
+async function releaseLegacyAccess() {
+  await Promise.all(Object.values(CINEGLOW_LOOKUPS).map(async service => {
+    const origins = [service.origin];
+    const granted = await chrome.permissions.contains({ origins });
+    const local = await chrome.storage.local.get(service.consentKey);
+    if (local[service.consentKey] === true) return;
+    if (service === CINEGLOW_LOOKUPS.restoreAnnotations) await clearAnnotationCache();
+    if (!granted) return;
+    const current = await chrome.storage.local.get(service.consentKey);
+    if (current[service.consentKey] !== true) await chrome.permissions.remove({ origins });
+  }));
+}
+
 chrome.runtime.onInstalled?.addListener(async ({ reason } = {}) => {
+  if (reason === 'update') {
+    await releaseLegacyAccess().catch(() => console.warn('[CineGlow] Could not release legacy access'));
+  }
   try {
     await initializeInstallPreferences(reason);
   } catch (err) {

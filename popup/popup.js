@@ -47,15 +47,16 @@ const glowPresetBtns = document.querySelectorAll('.glow-preset-pill');
 function syncScreenXLock(isScreenX) {
   const locked = Boolean(isScreenX);
   const glowSec = document.getElementById('glowSection');
-  if (glowSec) glowSec.classList.toggle('screenx-locked', locked);
-  const lockNote = document.getElementById('screenXLockNote');
-  if (lockNote) {
-    lockNote.textContent = locked
-      ? 'ScreenX uses a fixed glow profile. Classic restores your saved tuning.'
-      : 'Classic uses your saved glow settings.';
+  const tuning = document.getElementById('advancedGlowDetails');
+  // Preserve manual expansion until the mode changes.
+  if (tuning && glowSec?.classList.contains('screenx-locked') !== locked) {
+    tuning.open = locked;
   }
-  const classicButton = document.getElementById('useClassicGlow');
-  if (classicButton) classicButton.hidden = !locked;
+  if (glowSec) glowSec.classList.toggle('screenx-locked', locked);
+  const classic = document.getElementById('useClassicGlow');
+  if (classic) classic.checked = !locked;
+  const bassRow = document.getElementById('bassRow');
+  if (bassRow) bassRow.hidden = locked;
   if (glowPresetBtns) {
     glowPresetBtns.forEach((btn) => {
       if (!btn) return;
@@ -85,6 +86,7 @@ function applyManagedOverrides(targetSettings) {
     next.adblockEnabled = false;
   }
   if (activeManagedPolicies.DisableThirdPartyAPIs) {
+    next.sponsorBlockEnabled = false;
     next.returnDislikes = false;
     next.restoreAnnotations = false;
   }
@@ -100,14 +102,7 @@ function syncManagedControlLocks() {
     adblockEnabledEl.disabled = Boolean(policies.DisableAdBlock);
     adblockEnabledEl.title = policies.DisableAdBlock ? 'Managed by organization policy' : '';
   }
-  if (returnDislikesEl) {
-    returnDislikesEl.disabled = Boolean(policies.DisableThirdPartyAPIs);
-    returnDislikesEl.title = policies.DisableThirdPartyAPIs ? 'Managed by organization policy' : '';
-  }
-  if (restoreAnnotationsEl) {
-    restoreAnnotationsEl.disabled = Boolean(policies.DisableThirdPartyAPIs);
-    restoreAnnotationsEl.title = policies.DisableThirdPartyAPIs ? 'Managed by organization policy' : '';
-  }
+  lockLookupControls();
   if (preferredQualityEl) {
     preferredQualityEl.disabled = Boolean(policies.ForceDefaultQuality);
     preferredQualityEl.title = policies.ForceDefaultQuality ? 'Managed by organization policy' : '';
@@ -115,6 +110,8 @@ function syncManagedControlLocks() {
 }
 
 function updateActiveGlowPresetPill(activeKey) {
+  const label = document.getElementById('glowPresetsLabel');
+  if (label) label.textContent = activeKey === 'custom' ? 'Custom' : 'Preset';
   glowPresetBtns.forEach((btn) => {
     const isActive = btn.getAttribute('data-preset') === activeKey;
     btn.classList.toggle('active', isActive);
@@ -148,12 +145,9 @@ function checkMatchingGlowPreset() {
   updateActiveGlowPresetPill('custom');
 }
 
-function formatDb(val) {
-  const n = parseInt(val, 10) || 0;
-  return n > 0 ? `+${n} dB` : `${n} dB`;
-}
-
 function updateActivePresetPill(activeKey) {
+  const custom = document.getElementById('customEqNote');
+  if (custom) custom.hidden = activeKey !== 'custom';
   eqPresetBtns.forEach((btn) => {
     const isActive = btn.getAttribute('data-preset') === activeKey;
     btn.classList.toggle('active', isActive);
@@ -161,7 +155,7 @@ function updateActivePresetPill(activeKey) {
   });
 }
 
-function checkMatchingPreset() {
+function checkMatchingPreset(persist = true) {
   if (!eq60El) return;
   const current = {
     eq60: parseInt(eq60El.value, 10) || 0,
@@ -177,12 +171,12 @@ function checkMatchingPreset() {
         preset.eq4000 === current.eq4000 &&
         preset.eq12000 === current.eq12000) {
       updateActivePresetPill(key);
-      queueSave('eqPreset', key);
+      if (persist) queueSave('eqPreset', key);
       return;
     }
   }
   updateActivePresetPill('custom');
-  queueSave('eqPreset', 'custom');
+  if (persist) queueSave('eqPreset', 'custom');
 }
 
 const qualityEnabledEl = document.getElementById('qualityEnabled');
@@ -216,6 +210,7 @@ const returnDislikesEl = document.getElementById('returnDislikes');
 const hideShortsEl = document.getElementById('hideShorts');
 const hideAiVideosEl = document.getElementById('hideAiVideos');
 const restoreAnnotationsEl = document.getElementById('restoreAnnotations');
+const hideInfoCardsEl = document.getElementById('hideInfoCards');
 const hideEndCardsEl = document.getElementById('hideEndCards');
 const controlsEl = document.getElementById('controls');
 const resetEl = document.getElementById('reset');
@@ -229,11 +224,188 @@ const toolsResetEl = document.getElementById('toolsReset');
 const GLOW_KEYS = ['opacity', 'spread', 'smoothness', 'blur', 'saturation', 'contrast', 'brightness', 'fadeInDuration', 'glowTop', 'glowRight', 'glowBottom', 'glowLeft', 'enableInPiP', 'audioReactive', 'screenXMode', 'fps'];
 const VIDEO_KEYS = ['qualityEnabled', 'preferredQuality', 'preferredSpeed', 'videoBrightness', 'videoContrast', 'videoSepia', 'removeBlackBars', 'ultrawideZoom', 'lightsOut', 'lightsOutOpacity', 'hideInTheater', 'hideScrollbar', 'blockAV1', 'blockVP9', 'block60fps'];
 const AUDIO_KEYS = ['audioNormalizer', 'audioBoost', 'bassBoost', 'vocalBoost', 'eq60', 'eq250', 'eq1000', 'eq4000', 'eq12000', 'eqPreset'];
-const TOOLS_KEYS = ['adblockEnabled', 'sponsorBlockEnabled', 'sponsorBlockMode', 'statsEnabled', 'abLoopEnabled', 'autoPauseMode', 'returnDislikes', 'hideShorts', 'hideAiVideos', 'restoreAnnotations', 'hideEndCards'];
+const TOOLS_KEYS = ['adblockEnabled', 'sponsorBlockEnabled', 'sponsorBlockMode', 'statsEnabled', 'abLoopEnabled', 'autoPauseMode', 'returnDislikes', 'hideShorts', 'hideAiVideos', 'restoreAnnotations', 'hideInfoCards', 'hideEndCards'];
+
+const lookupControls = { sponsorBlockEnabled: sponsorBlockEnabledEl, returnDislikes: returnDislikesEl, restoreAnnotations: restoreAnnotationsEl };
+const lookupReasons = {
+  sponsorBlockEnabled: 'To find community segments, CineGlow sends each video ID and your selected categories to sponsor.ajay.app.',
+  returnDislikes: 'To show community dislike counts, CineGlow sends each video ID to returnyoutubedislikeapi.com.',
+  restoreAnnotations: 'To restore archived notes, CineGlow sends the video ID to storage.googleapis.com on cache misses. Up to five entries are kept locally.'
+};
+const lookupDialog = document.getElementById('lookupConsent');
+const lookupStatus = document.getElementById('lookupStatus');
+let pendingLookup = null;
+let approvingLookup = null;
+let lookupRevision = 0;
+let lookupRead = 0;
+let lookupBusy = 0;
+let emergencyStop = false;
+
+function reportLookup(message) {
+  if (lookupStatus) lookupStatus.textContent = message;
+}
+
+function lookupBlockedByPolicy() {
+  return emergencyStop || activeManagedPolicies?.KillSwitch ||
+    activeManagedPolicies?.DisableThirdPartyAPIs;
+}
+
+function lockLookupControls() {
+  const blocked = Boolean(lookupBlockedByPolicy());
+  for (const input of Object.values(lookupControls)) {
+    if (!input) continue;
+    input.disabled = blocked || lookupBusy > 0;
+    input.title = blocked ? 'Managed by organization policy' : '';
+    if (blocked) input.checked = false;
+  }
+}
+
+function setServiceSummary(message) {
+  for (const summary of document.querySelectorAll('.service-summary')) summary.textContent = message;
+}
+
+async function refreshLookupControls() {
+  const read = ++lookupRead;
+  try {
+    const entries = Object.entries(CINEGLOW_LOOKUPS);
+    const local = await chrome.storage.local.get(entries.map(([, service]) => service.consentKey));
+    const current = await Promise.all(entries.map(async ([key, service]) => [
+      key, local[service.consentKey] === true &&
+        await chrome.permissions.contains({ origins: [service.origin] })
+    ]));
+    if (read !== lookupRead) return;
+    for (const [key, granted] of current) {
+      if (lookupControls[key]) lookupControls[key].checked = granted;
+    }
+    lockLookupControls();
+    const count = current.filter(([, granted]) => granted).length;
+    setServiceSummary(lookupBlockedByPolicy() ? 'Managed' :
+      count ? `${count} of ${entries.length} on` : 'All off');
+  } catch {
+    if (read !== lookupRead) return;
+    setServiceSummary(lookupBlockedByPolicy() ? 'Managed' : 'Unknown');
+    for (const input of Object.values(lookupControls)) {
+      if (input) input.disabled = true;
+    }
+    reportLookup('Could not verify service access. Reopen CineGlow to try again.');
+  }
+}
+
+function cancelLookup() {
+  ++lookupRevision;
+  const input = lookupControls[pendingLookup];
+  pendingLookup = null;
+  if (lookupDialog?.open) lookupDialog.close();
+  input?.focus?.();
+}
+
+async function revokeLookup(key) {
+  const service = CINEGLOW_LOOKUPS[key];
+  // Attempt both even if one fails. The worker requires both to allow a request.
+  const results = await Promise.allSettled([
+    chrome.storage.local.remove(service.consentKey),
+    chrome.permissions.remove({ origins: [service.origin] })
+  ]);
+  if (results.some(result => result.status === 'rejected') ||
+      await chrome.permissions.contains({ origins: [service.origin] })) {
+    throw new Error('Could not revoke access');
+  }
+}
+
+async function resetLookups() {
+  cancelLookup();
+  ++lookupBusy;
+  lockLookupControls();
+  const results = await Promise.allSettled(Object.keys(CINEGLOW_LOOKUPS).map(revokeLookup));
+  --lookupBusy;
+  reportLookup(results.some(r => r.status === 'rejected')
+    ? 'Some service access could not be removed. Check Chrome’s extension settings.' : '');
+  await refreshLookupControls();
+}
+
+async function changeLookup(key, enable) {
+  if (lookupBusy || (enable && lookupBlockedByPolicy())) return;
+  const revision = ++lookupRevision;
+  const service = CINEGLOW_LOOKUPS[key];
+  ++lookupBusy;
+  lockLookupControls();
+  reportLookup('');
+  try {
+    if (!enable) {
+      await revokeLookup(key);
+      return;
+    }
+    // Request directly in the Allow button's click, before any other await.
+    approvingLookup = key;
+    if (!await chrome.permissions.request({ origins: [service.origin] })) {
+      reportLookup('Access was declined. The service is off.');
+      return;
+    }
+    const [policy, local, granted] = await Promise.all([
+      chrome.storage.managed.get(['DisableThirdPartyAPIs', 'KillSwitch']),
+      chrome.storage.local.get('auraKillSwitchActive'),
+      chrome.permissions.contains({ origins: [service.origin] })
+    ]);
+    if (revision !== lookupRevision || lookupBlockedByPolicy() ||
+        policy.DisableThirdPartyAPIs || policy.KillSwitch || local.auraKillSwitchActive || !granted) {
+      throw new Error('Access changed');
+    }
+    await chrome.storage.local.set({ [service.consentKey]: true });
+    if (revision !== lookupRevision || lookupBlockedByPolicy()) throw new Error('Access changed');
+  } catch {
+    if (enable) {
+      try {
+        await revokeLookup(key);
+        reportLookup('The service could not be enabled. Try again.');
+        return;
+      } catch { /* Report incomplete cleanup below. */ }
+    }
+    reportLookup('Could not confirm removal. Check Chrome’s extension settings.');
+  } finally {
+    approvingLookup = null;
+    --lookupBusy;
+    await refreshLookupControls();
+    lookupControls[key]?.focus?.();
+  }
+}
+
+function bindLookupControls() {
+  for (const [key, input] of Object.entries(lookupControls)) {
+    input?.addEventListener('change', () => {
+      const enable = input.checked;
+      input.checked = !enable;
+      if (lookupBusy || lookupBlockedByPolicy()) return;
+      if (!enable) return changeLookup(key, false);
+      pendingLookup = key;
+      reportLookup('');
+      const title = document.getElementById(input.getAttribute('aria-labelledby'));
+      document.getElementById('lookupConsentTitle').textContent = 'Enable ' + title.textContent.trim() + '?';
+      document.getElementById('lookupConsentDetails').textContent = lookupReasons[key];
+      lookupDialog.showModal();
+    });
+  }
+  lookupDialog?.addEventListener('cancel', event => {
+    event.preventDefault();
+    cancelLookup();
+  });
+  document.getElementById('lookupCancel')?.addEventListener('click', cancelLookup);
+  document.getElementById('lookupAllow')?.addEventListener('click', () => {
+    const key = pendingLookup;
+    if (!key) return;
+    pendingLookup = null;
+    lookupDialog.close();
+    return changeLookup(key, true);
+  });
+  chrome.permissions?.onRemoved?.addListener(({ origins = [] }) => {
+    const key = pendingLookup || approvingLookup;
+    if (key && origins.includes(CINEGLOW_LOOKUPS[key].origin)) cancelLookup();
+    void refreshLookupControls();
+  });
+}
 
 async function save(partial) {
   try {
-    await chrome.storage.sync.set(partial);
+    await chrome.storage.sync.set(syncOnlySettings(partial));
   } catch (err) {
     console.error('[Aura] Failed to save settings:', err);
   }
@@ -276,14 +448,19 @@ function stopEdgeSyncTimer() {
   }
 }
 
-window.addEventListener('pagehide', () => {
+function finishEditing() {
+  const active = document.activeElement;
+  if (active?.type === 'number') active.blur();
   flushPendingNow();
+}
+
+window.addEventListener('pagehide', () => {
+  finishEditing();
+  stopEditorRefresh();
   stopEdgeSyncTimer();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') {
-    flushPendingNow();
-  }
+  if (document.visibilityState === 'hidden') finishEditing();
 });
 
 function cancelPendingWrites(keys) {
@@ -310,6 +487,7 @@ function popupResetDefaults() {
 
 async function resetSectionKeys(keys) {
   cancelPendingWrites(keys);
+  if (keys.includes('sponsorBlockEnabled')) await resetLookups();
   let current = { ...AURA_DEFAULTS };
   try {
     current = { ...AURA_DEFAULTS, ...(await chrome.storage.sync.get(AURA_DEFAULTS)) };
@@ -328,20 +506,15 @@ async function resetSectionKeys(keys) {
   if (codecChanged) {
     const codecNote = document.getElementById('codecReloadNote');
     if (codecNote) codecNote.hidden = false;
+    updateMasterStatus(enabledEl.checked);
   }
   await save(managedPartial);
 }
 
 function formatSpeedDisplay(rate) {
-  const num = Number(rate);
-  if (!Number.isFinite(num) || num <= 0) return '1.0×';
-  if (num === 1) return '1.0×';
-  if (Number.isInteger(num)) return `${num}.0×`;
-  const rounded = Math.round(num * 100) / 100;
-  if (Math.round(rounded * 100) % 10 === 0) {
-    return `${rounded.toFixed(1)}×`;
-  }
-  return `${rounded.toFixed(2)}×`;
+  const speed = Number(rate);
+  if (!Number.isFinite(speed) || speed <= 0) return '1.0';
+  return speed.toFixed(Math.round(speed * 100) % 10 === 0 ? 1 : 2);
 }
 
 let tabStatus = null;
@@ -374,10 +547,11 @@ function updateMasterStatus(enabled) {
   const active = Boolean(enabled && tabStatus?.active);
   const reloadPending = document.getElementById('codecReloadNote')?.hidden === false;
   if (masterStatusTag) {
-    masterStatusTag.textContent = !tabStatus ? 'CHECKING' :
-      !tabStatus.supported ? 'UNSUPPORTED TAB' :
-      !tabStatus.responding || reloadPending ? 'RELOAD REQUIRED' :
-      !enabled ? 'OFF' : active ? 'ACTIVE' : 'ENABLED';
+    const status = !tabStatus ? 'Checking…' :
+      !tabStatus.supported ? 'Open YouTube' :
+      !tabStatus.responding || reloadPending ? 'Reload needed' :
+      !enabled ? 'Off' : active ? 'Active' : 'Ready';
+    if (masterStatusTag.textContent !== status) masterStatusTag.textContent = status;
     masterStatusTag.classList.toggle('disabled', !active);
   }
   for (const id of ['reloadTabBtn', 'codecReloadBtn']) {
@@ -396,55 +570,231 @@ function syncABLoopGuide(isEnabled) {
   if (guideEl) guideEl.hidden = !Boolean(isEnabled);
 }
 
+const editorRanges = document.querySelectorAll('input[type="range"]');
+let editorFrame = 0;
+
+function stopEditorRefresh() {
+  if (editorFrame) window.cancelAnimationFrame(editorFrame);
+  editorFrame = 0;
+}
+
+function scheduleEditorRefresh() {
+  if (editorFrame || enabledEl?.disabled || !editorRanges.length || !window.requestAnimationFrame) return;
+  editorFrame = window.requestAnimationFrame(() => {
+    editorFrame = 0;
+    for (const range of editorRanges) {
+      const fraction = (range.valueAsNumber - Number(range.min)) / (Number(range.max) - Number(range.min));
+      range.style.setProperty('--fill', (fraction * 100) + '%');
+    }
+
+    const value = key => document.getElementById(key).valueAsNumber;
+    const picture = `brightness(${value('videoBrightness')}%) contrast(${value('videoContrast')}%) sepia(${value('videoSepia')}%)`;
+    const glow = [
+      picture, `saturate(${value('saturation')}%)`, `contrast(${value('contrast')}%)`,
+      `brightness(${value('brightness')}%)`, `blur(${value('blur') * 0.47}px)`, `opacity(${value('opacity')}%)`
+    ];
+    const style = controlsEl.style;
+    style.setProperty('--picture-filter', picture);
+    style.setProperty('--glow-filter', glow.join(' '));
+    style.setProperty('--spread', String(1 + (value('spread') - 100) * 0.0043));
+    style.setProperty('--smooth-time', (value('smoothness') * 10) + 'ms');
+    style.setProperty('--fade-duration', value('fadeInDuration') + 's');
+  });
+}
+
+function bindEditorPreview() {
+  // Presets and resets can move several sliders in one event.
+  controlsEl.addEventListener('input', scheduleEditorRefresh);
+  controlsEl.addEventListener('click', scheduleEditorRefresh);
+}
+
+function bindNumericEditors() {
+  for (const range of editorRanges) {
+    const field = document.getElementById(range.id + '-val') || document.getElementById(range.id + 'Val');
+    if (!field) continue;
+    const restore = () => {
+      field.value = range === preferredSpeedEl ? formatSpeedDisplay(range.value) : range.value;
+    };
+    const commit = () => {
+      const before = range.value;
+      const value = field.valueAsNumber;
+      if (!range.disabled && !enabledEl.disabled && Number.isFinite(value)) {
+        // Let the native range enforce its own min, max and step, including decimal steps.
+        range.value = String(value);
+      }
+      restore();
+      if (range.value === before) return;
+      range.dispatchEvent(new Event('input', { bubbles: true }));
+      range.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    field.addEventListener('focus', () => field.select());
+    field.addEventListener('change', commit);
+    field.addEventListener('blur', restore);
+    field.addEventListener('keydown', event => {
+      if (event.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Enter') commit();
+      else restore();
+      field.blur();
+    });
+  }
+}
+
+function bindEditorNavigation() {
+  const tabs = Array.from(document.querySelectorAll('.nav-pill'));
+  const panels = document.querySelectorAll('.section-dropdown');
+  const home = document.getElementById('toolsHome');
+  const services = document.getElementById('servicesPanel');
+  const back = document.getElementById('servicesBack');
+  const servicesButton = document.querySelector('[data-services]');
+  const toolsPanel = document.getElementById('toolsSection');
+  let toolsScrollTop = 0;
+
+  function activateTab(targetId, focus = false) {
+    if (home) home.hidden = false;
+    if (services) services.hidden = true;
+    for (const panel of panels) {
+      panel.hidden = panel.id !== targetId;
+      if (!panel.hidden) panel.scrollTop = 0;
+    }
+    for (const tab of tabs) {
+      const selected = tab.getAttribute('data-target') === targetId;
+      tab.classList.toggle('active', selected);
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      if (selected && focus) tab.focus();
+    }
+  }
+
+  document.getElementById('headerAbout')?.addEventListener('click', () => activateTab('aboutSection', true));
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => activateTab(tab.getAttribute('data-target')));
+    tab.addEventListener('keydown', event => {
+      const target = {
+        ArrowUp: (index + tabs.length - 1) % tabs.length,
+        ArrowDown: (index + 1) % tabs.length,
+        Home: 0,
+        End: tabs.length - 1
+      }[event.key];
+      if (!Number.isInteger(target)) return;
+      event.preventDefault();
+      activateTab(tabs[target].getAttribute('data-target'), true);
+    });
+  });
+
+  servicesButton?.addEventListener('click', () => {
+    toolsScrollTop = toolsPanel.scrollTop;
+    home.hidden = true;
+    services.hidden = false;
+    toolsPanel.scrollTop = 0;
+    back.focus();
+    void refreshLookupControls();
+  });
+
+  function returnFromServices() {
+    if (!services || services.hidden) return;
+    services.hidden = true;
+    home.hidden = false;
+    toolsPanel.scrollTop = toolsScrollTop;
+    servicesButton.focus({ preventScroll: true });
+  }
+  back?.addEventListener('click', returnFromServices);
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !services || services.hidden || event.defaultPrevented ||
+        lookupDialog?.open || resetDialog?.open || event.target.tagName === 'SELECT') return;
+    event.preventDefault();
+    returnFromServices();
+  });
+  activateTab('glowSection');
+}
+
+const resetDialog = document.getElementById('resetDialog');
+
+async function confirmReset(scope, revokesServices = false) {
+  if (enabledEl.disabled || !resetDialog || resetDialog.open || lookupDialog?.open) return false;
+  if (lookupBusy && !approvingLookup) {
+    reportLookup('Wait for the service change to finish before resetting.');
+    return false;
+  }
+  document.getElementById('resetDialogTitle').textContent = 'Reset ' + scope + ' settings?';
+  document.getElementById('resetDialogNote').textContent = revokesServices
+    ? 'This restores defaults and removes access for all three online services on this profile.'
+    : 'Your changes in ' + scope + ' will be replaced with the default values.';
+  resetDialog.returnValue = 'cancel';
+  resetDialog.showModal();
+  await new Promise(resolve => resetDialog.addEventListener('close', resolve, { once: true }));
+  return resetDialog.returnValue === 'reset' && !emergencyStop && !enabledEl.disabled;
+}
+
+function syncAudioControls(changes) {
+  if (changes.audioNormalizer) {
+    audioNormalizerEl.checked = changes.audioNormalizer.newValue ?? AURA_DEFAULTS.audioNormalizer;
+  }
+  let updated = false;
+  for (const key of AUDIO_KEYS) {
+    if (!changes[key] || key === 'audioNormalizer' || key === 'eqPreset' || Object.hasOwn(pending, key)) continue;
+    const range = document.getElementById(key);
+    const field = document.getElementById(key + 'Val');
+    if (!range || !field || range.matches?.(':active')) continue;
+    range.value = changes[key].newValue ?? AURA_DEFAULTS[key];
+    // A focused number may be incomplete. Escape or blur reads the updated range.
+    if (document.activeElement !== field) field.value = range.value;
+    updated = true;
+  }
+  if (updated) {
+    checkMatchingPreset(false);
+    scheduleEditorRefresh();
+  }
+}
+
 function render(settings) {
   if (enabledEl) enabledEl.checked = settings.enabled;
   updateMasterStatus(settings.enabled);
   if (adblockEnabledEl) adblockEnabledEl.checked = settings.adblockEnabled;
-  if (sponsorBlockEnabledEl) sponsorBlockEnabledEl.checked = Boolean(settings.sponsorBlockEnabled);
   if (sponsorBlockModeEl) sponsorBlockModeEl.value = settings.sponsorBlockMode || 'skip';
   if (autoPauseModeEl) autoPauseModeEl.value = settings.autoPauseMode || 'off';
-  if (returnDislikesEl) returnDislikesEl.checked = Boolean(settings.returnDislikes);
   if (hideShortsEl) hideShortsEl.checked = Boolean(settings.hideShorts);
   if (hideAiVideosEl) hideAiVideosEl.checked = Boolean(settings.hideAiVideos);
-  if (restoreAnnotationsEl) restoreAnnotationsEl.checked = Boolean(settings.restoreAnnotations);
+  if (hideInfoCardsEl) hideInfoCardsEl.checked = Boolean(settings.hideInfoCards);
   if (hideEndCardsEl) hideEndCardsEl.checked = Boolean(settings.hideEndCards);
   if (preferredSpeedEl) {
     const spd = settings.preferredSpeed ?? 1.0;
     preferredSpeedEl.value = Math.min(Math.max(spd, 0.1), 2.0);
-    if (preferredSpeedValEl) preferredSpeedValEl.textContent = formatSpeedDisplay(spd);
+    if (preferredSpeedValEl) preferredSpeedValEl.value = formatSpeedDisplay(preferredSpeedEl.value);
   }
   audioNormalizerEl.checked = settings.audioNormalizer;
   audioBoostEl.value = settings.audioBoost;
-  audioBoostValEl.textContent = settings.audioBoost + '%';
+  audioBoostValEl.value = audioBoostEl.value;
   if (bassBoostEl) {
     bassBoostEl.value = settings.bassBoost || 0;
-    bassBoostValEl.textContent = formatDb(settings.bassBoost);
+    bassBoostValEl.value = bassBoostEl.value;
   }
   if (vocalBoostEl) {
     vocalBoostEl.value = settings.vocalBoost || 0;
-    vocalBoostValEl.textContent = formatDb(settings.vocalBoost);
+    vocalBoostValEl.value = vocalBoostEl.value;
   }
   if (eq60El) {
     eq60El.value = settings.eq60 || 0;
-    eq60ValEl.textContent = formatDb(settings.eq60);
+    eq60ValEl.value = eq60El.value;
   }
   if (eq250El) {
     eq250El.value = settings.eq250 || 0;
-    eq250ValEl.textContent = formatDb(settings.eq250);
+    eq250ValEl.value = eq250El.value;
   }
   if (eq1000El) {
     eq1000El.value = settings.eq1000 || 0;
-    eq1000ValEl.textContent = formatDb(settings.eq1000);
+    eq1000ValEl.value = eq1000El.value;
   }
   if (eq4000El) {
     eq4000El.value = settings.eq4000 || 0;
-    eq4000ValEl.textContent = formatDb(settings.eq4000);
+    eq4000ValEl.value = eq4000El.value;
   }
   if (eq12000El) {
     eq12000El.value = settings.eq12000 || 0;
-    eq12000ValEl.textContent = formatDb(settings.eq12000);
+    eq12000ValEl.value = eq12000El.value;
   }
-  updateActivePresetPill(settings.eqPreset || 'flat');
+  checkMatchingPreset(false);
   qualityEnabledEl.checked = settings.qualityEnabled;
   statsEnabledEl.checked = settings.statsEnabled;
   preferredQualityEl.value = settings.preferredQuality;
@@ -461,7 +811,7 @@ function render(settings) {
   lightsOutEl.checked = settings.lightsOut;
   if (lightsOutOpacityEl) {
     lightsOutOpacityEl.value = settings.lightsOutOpacity ?? 95;
-    if (lightsOutOpacityValEl) lightsOutOpacityValEl.textContent = (settings.lightsOutOpacity ?? 95) + '%';
+    if (lightsOutOpacityValEl) lightsOutOpacityValEl.value = lightsOutOpacityEl.value;
   }
   if (abLoopEnabledEl) abLoopEnabledEl.checked = Boolean(settings.abLoopEnabled);
   syncABLoopGuide(Boolean(settings.abLoopEnabled));
@@ -483,15 +833,21 @@ function render(settings) {
   }
   if (fpsEl) fpsEl.value = String(settings.fps);
   checkMatchingGlowPreset();
+  scheduleEditorRefresh();
 }
 
 function renderDeactivatedBanner() {
   stopEdgeSyncTimer();
+  stopEditorRefresh();
+  if (resetDialog?.open) resetDialog.close('cancel');
+  const headerAbout = document.getElementById('headerAbout');
+  if (headerAbout) headerAbout.disabled = true;
   const controls = document.getElementById('controls');
   if (controls) {
     controls.style.display = 'none';
   }
   if (enabledEl) {
+    enabledEl.checked = false;
     enabledEl.disabled = true;
   }
   let banner = document.getElementById('cineglow-killswitch-banner');
@@ -510,7 +866,7 @@ function renderDeactivatedBanner() {
   }
   const masterTag = document.getElementById('masterStatusTag');
   if (masterTag) {
-    masterTag.textContent = 'DISABLED';
+    masterTag.textContent = 'Disabled';
     masterTag.classList.add('disabled');
   }
 }
@@ -696,6 +1052,11 @@ async function init() {
   settings = applyManagedOverrides(settings);
   syncManagedControlLocks();
   render(settings);
+  bindEditorPreview();
+  bindNumericEditors();
+  bindEditorNavigation();
+  bindLookupControls();
+  void refreshLookupControls();
 
   try {
     const versionPill = document.querySelector('.header-version-pill');
@@ -714,14 +1075,16 @@ async function init() {
     if (area === 'sync') {
       if (changes.enabled && enabledEl) {
         enabledEl.checked = Boolean(changes.enabled.newValue ?? AURA_DEFAULTS.enabled);
+        controlsEl.classList.toggle('disabled', !enabledEl.checked);
         updateMasterStatus(enabledEl.checked);
       }
+      syncAudioControls(changes);
       const freshInstallControls = {
         adblockEnabled: adblockEnabledEl,
-        sponsorBlockEnabled: sponsorBlockEnabledEl,
         hideInTheater: hideInTheaterEl,
         hideScrollbar: hideScrollbarEl,
         removeBlackBars: removeBlackBarsEl,
+        hideInfoCards: hideInfoCardsEl,
         hideEndCards: hideEndCardsEl,
         audioReactive: audioReactiveEl
       };
@@ -741,7 +1104,9 @@ async function init() {
       if (changes.lightsOutOpacity && lightsOutOpacityEl && document.activeElement !== lightsOutOpacityEl) {
         const op = Number(changes.lightsOutOpacity.newValue) || 95;
         lightsOutOpacityEl.value = op;
-        if (lightsOutOpacityValEl) lightsOutOpacityValEl.textContent = op + '%';
+        if (lightsOutOpacityValEl && document.activeElement !== lightsOutOpacityValEl) {
+          lightsOutOpacityValEl.value = lightsOutOpacityEl.value;
+        }
       }
       if (changes.qualityEnabled && qualityEnabledEl) {
         qualityEnabledEl.checked = Boolean(changes.qualityEnabled.newValue);
@@ -762,11 +1127,20 @@ async function init() {
       if (changes.preferredSpeed && preferredSpeedEl && document.activeElement !== preferredSpeedEl) {
         const spd = Number(changes.preferredSpeed.newValue) || 1.0;
         preferredSpeedEl.value = Math.min(Math.max(spd, 0.1), 2.0);
-        if (preferredSpeedValEl) preferredSpeedValEl.textContent = formatSpeedDisplay(spd);
+        if (preferredSpeedValEl && document.activeElement !== preferredSpeedValEl) {
+          preferredSpeedValEl.value = formatSpeedDisplay(preferredSpeedEl.value);
+        }
       }
+      if (changes.preferredSpeed || changes.lightsOutOpacity) scheduleEditorRefresh();
     }
     if (area === 'local' && changes.auraKillSwitchActive?.newValue === true) {
+      emergencyStop = true;
+      cancelLookup();
       renderDeactivatedBanner();
+      return;
+    }
+    if (area === 'local' && Object.values(CINEGLOW_LOOKUPS).some(s => changes[s.consentKey])) {
+      void refreshLookupControls();
     }
     if (area === 'managed') {
       activeManagedPolicies = activeManagedPolicies || {};
@@ -774,6 +1148,8 @@ async function init() {
         activeManagedPolicies[k] = newValue;
       }
       if (changes.KillSwitch?.newValue === true) {
+        emergencyStop = true;
+        cancelLookup();
         renderDeactivatedBanner();
         return;
       }
@@ -781,9 +1157,9 @@ async function init() {
       if (changes.DisableAdBlock?.newValue === true && adblockEnabledEl) {
         adblockEnabledEl.checked = false;
       }
-      if (changes.DisableThirdPartyAPIs?.newValue === true) {
-        if (returnDislikesEl) returnDislikesEl.checked = false;
-        if (restoreAnnotationsEl) restoreAnnotationsEl.checked = false;
+      if (changes.DisableThirdPartyAPIs) {
+        cancelLookup();
+        void refreshLookupControls();
       }
       if (changes.ForceDefaultQuality?.newValue && preferredQualityEl) {
         preferredQualityEl.value = changes.ForceDefaultQuality.newValue;
@@ -795,32 +1171,6 @@ async function init() {
     updateMasterStatus(enabledEl.checked);
     controlsEl.classList.toggle('disabled', !enabledEl.checked);
     await save({ enabled: enabledEl.checked });
-  });
-
-  const navPills = document.querySelectorAll('.nav-pill');
-  const sectionPanels = document.querySelectorAll('.section-dropdown');
-
-  function activateTabSection(targetId) {
-    navPills.forEach((pill) => {
-      const match = pill.getAttribute('data-target') === targetId;
-      pill.classList.toggle('active', match);
-      pill.setAttribute('aria-selected', match ? 'true' : 'false');
-    });
-    sectionPanels.forEach((sec) => {
-      sec.hidden = sec.id !== targetId;
-    });
-  }
-
-  activateTabSection('glowSection');
-
-  navPills.forEach((pill) => {
-    pill.addEventListener('click', () => {
-      const targetId = pill.getAttribute('data-target');
-      activateTabSection(targetId);
-      if (typeof window?.scrollTo === 'function') {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    });
   });
 
   glowPresetBtns.forEach((btn) => {
@@ -842,22 +1192,22 @@ async function init() {
 
   glowResetEl?.addEventListener('click', async (e) => {
     e.stopPropagation();
-    await resetSectionKeys(GLOW_KEYS);
+    if (await confirmReset('Glow')) await resetSectionKeys(GLOW_KEYS);
   });
 
   videoResetEl?.addEventListener('click', async (e) => {
     e.stopPropagation();
-    await resetSectionKeys(VIDEO_KEYS);
+    if (await confirmReset('Video')) await resetSectionKeys(VIDEO_KEYS);
   });
 
   audioResetEl?.addEventListener('click', async (e) => {
     e.stopPropagation();
-    await resetSectionKeys(AUDIO_KEYS);
+    if (await confirmReset('Audio')) await resetSectionKeys(AUDIO_KEYS);
   });
 
   toolsResetEl?.addEventListener('click', async (e) => {
     e.stopPropagation();
-    await resetSectionKeys(TOOLS_KEYS);
+    if (await confirmReset('Tools', true)) await resetSectionKeys(TOOLS_KEYS);
   });
 
   const reloadTabBtn = document.getElementById('reloadTabBtn');
@@ -894,7 +1244,7 @@ async function init() {
   audioNormalizerEl.addEventListener('change', () => save({ audioNormalizer: audioNormalizerEl.checked }));
 
   audioBoostEl.addEventListener('input', () => {
-    audioBoostValEl.textContent = audioBoostEl.value + '%';
+    audioBoostValEl.value = audioBoostEl.value;
     queueSave('audioBoost', parseInt(audioBoostEl.value, 10));
   });
   audioBoostEl.addEventListener('change', async () => {
@@ -904,7 +1254,7 @@ async function init() {
 
   if (bassBoostEl) {
     bassBoostEl.addEventListener('input', () => {
-      bassBoostValEl.textContent = formatDb(bassBoostEl.value);
+      bassBoostValEl.value = bassBoostEl.value;
       queueSave('bassBoost', parseInt(bassBoostEl.value, 10));
     });
     bassBoostEl.addEventListener('change', async () => {
@@ -915,7 +1265,7 @@ async function init() {
 
   if (vocalBoostEl) {
     vocalBoostEl.addEventListener('input', () => {
-      vocalBoostValEl.textContent = formatDb(vocalBoostEl.value);
+      vocalBoostValEl.value = vocalBoostEl.value;
       queueSave('vocalBoost', parseInt(vocalBoostEl.value, 10));
     });
     vocalBoostEl.addEventListener('change', async () => {
@@ -935,7 +1285,7 @@ async function init() {
   eqSliders.forEach(({ el, valEl, key }) => {
     if (!el) return;
     el.addEventListener('input', () => {
-      valEl.textContent = formatDb(el.value);
+      valEl.value = el.value;
       queueSave(key, parseInt(el.value, 10));
       checkMatchingPreset();
     });
@@ -956,7 +1306,7 @@ async function init() {
       eqSliders.forEach(({ el, valEl, key }) => {
         if (el && preset[key] !== undefined) {
           el.value = preset[key];
-          valEl.textContent = formatDb(preset[key]);
+          valEl.value = el.value;
         }
       });
 
@@ -971,7 +1321,7 @@ async function init() {
     eqSliders.forEach(({ el, valEl, key }) => {
       if (el) {
         el.value = flat[key];
-        valEl.textContent = formatDb(flat[key]);
+        valEl.value = el.value;
       }
     });
     updateActivePresetPill('flat');
@@ -979,15 +1329,13 @@ async function init() {
   });
 
   adblockEnabledEl.addEventListener('change', () => save({ adblockEnabled: adblockEnabledEl.checked }));
-  sponsorBlockEnabledEl?.addEventListener('change', () => save({ sponsorBlockEnabled: sponsorBlockEnabledEl.checked }));
   sponsorBlockModeEl?.addEventListener('change', () => save({ sponsorBlockMode: sponsorBlockModeEl.value }));
   qualityEnabledEl.addEventListener('change', () => save({ qualityEnabled: qualityEnabledEl.checked }));
   statsEnabledEl.addEventListener('change', () => save({ statsEnabled: statsEnabledEl.checked }));
   autoPauseModeEl?.addEventListener('change', () => save({ autoPauseMode: autoPauseModeEl.value }));
-  returnDislikesEl?.addEventListener('change', () => save({ returnDislikes: returnDislikesEl.checked }));
   hideShortsEl?.addEventListener('change', () => save({ hideShorts: hideShortsEl.checked }));
   hideAiVideosEl?.addEventListener('change', () => save({ hideAiVideos: hideAiVideosEl.checked }));
-  restoreAnnotationsEl?.addEventListener('change', () => save({ restoreAnnotations: restoreAnnotationsEl.checked }));
+  hideInfoCardsEl?.addEventListener('change', () => save({ hideInfoCards: hideInfoCardsEl.checked }));
   hideEndCardsEl?.addEventListener('change', () => save({ hideEndCards: hideEndCardsEl.checked }));
   preferredQualityEl.addEventListener('change', () => save({ preferredQuality: preferredQualityEl.value }));
   const showCodecReloadPrompt = () => {
@@ -1018,16 +1366,13 @@ async function init() {
     save({ screenXMode: useScreenX });
   }
   screenXModeEl?.addEventListener('change', () => selectGlowProfile(screenXModeEl.checked));
-  document.getElementById('useClassicGlow')?.addEventListener('click', () => {
-    selectGlowProfile(false);
-    screenXModeEl?.focus();
-  });
+  document.getElementById('useClassicGlow')?.addEventListener('change', () => selectGlowProfile(false));
   lightsOutEl.addEventListener('change', () => save({ lightsOut: lightsOutEl.checked }));
 
   if (lightsOutOpacityEl) {
     lightsOutOpacityEl.addEventListener('input', () => {
       const val = Number(lightsOutOpacityEl.value);
-      if (lightsOutOpacityValEl) lightsOutOpacityValEl.textContent = val + '%';
+      if (lightsOutOpacityValEl) lightsOutOpacityValEl.value = lightsOutOpacityEl.value;
       queueSave('lightsOutOpacity', val);
     });
     lightsOutOpacityEl.addEventListener('change', async () => {
@@ -1054,7 +1399,6 @@ async function init() {
 
   for (const key of SLIDER_KEYS) {
     const el = document.getElementById(key);
-    const numEl = document.getElementById(`${key}-val`);
     if (!el) continue;
 
     el.addEventListener('input', () => {
@@ -1071,53 +1415,35 @@ async function init() {
       checkMatchingGlowPreset();
       await save({ [key]: value });
     });
-
-    if (numEl) {
-      numEl.addEventListener('change', async () => {
-        let value = Number(numEl.value);
-        const min = Number(numEl.min);
-        const max = Number(numEl.max);
-        if (!Number.isFinite(value)) value = AURA_DEFAULTS[key];
-        if (value < min) value = min;
-        if (value > max) value = max;
-        el.value = value;
-        const snapped = Number(el.value);
-        numEl.value = snapped;
-        cancelPendingWrites([key]);
-        checkMatchingGlowPreset();
-        await save({ [key]: snapped });
-      });
-    }
   }
 
   if (preferredSpeedEl) {
     preferredSpeedEl.addEventListener('input', () => {
       const val = parseFloat(preferredSpeedEl.value);
-      if (preferredSpeedValEl) preferredSpeedValEl.textContent = formatSpeedDisplay(val);
+      if (preferredSpeedValEl) preferredSpeedValEl.value = formatSpeedDisplay(val);
       queueSave('preferredSpeed', val);
     });
     preferredSpeedEl.addEventListener('change', async () => {
       cancelPendingWrites(['preferredSpeed']);
       await save({ preferredSpeed: parseFloat(preferredSpeedEl.value) });
     });
-    preferredSpeedEl.addEventListener('dblclick', async () => {
+    const resetPlaybackSpeed = async () => {
       cancelPendingWrites(['preferredSpeed']);
       preferredSpeedEl.value = '1.0';
-      if (preferredSpeedValEl) preferredSpeedValEl.textContent = formatSpeedDisplay(1.0);
+      if (preferredSpeedValEl) preferredSpeedValEl.value = formatSpeedDisplay(1.0);
+      scheduleEditorRefresh();
       await save({ preferredSpeed: 1.0 });
-    });
-    preferredSpeedValEl?.addEventListener('click', async () => {
-      cancelPendingWrites(['preferredSpeed']);
-      preferredSpeedEl.value = '1.0';
-      preferredSpeedValEl.textContent = formatSpeedDisplay(1.0);
-      await save({ preferredSpeed: 1.0 });
-    });
+    };
+    preferredSpeedEl.addEventListener('dblclick', resetPlaybackSpeed);
+    document.getElementById('resetPlaybackSpeed')?.addEventListener('click', resetPlaybackSpeed);
   }
 
   fpsEl?.addEventListener('change', () => save({ fps: Number(fpsEl.value) }));
 
   resetEl?.addEventListener('click', async () => {
+    if (!(await confirmReset('all', true))) return;
     cancelPendingWrites();
+    await resetLookups();
     const syncDefaults = applyManagedOverrides(popupResetDefaults());
     render(syncDefaults);
     await save(syncDefaults);
@@ -1140,9 +1466,10 @@ if (typeof window !== 'undefined') {
     pending,
     queueSave,
     cancelPendingWrites,
-    resetSectionKeys
+    resetSectionKeys,
+    refreshLookupControls,
+    resetLookups
   };
 }
 
 init();
-

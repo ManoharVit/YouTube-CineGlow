@@ -13,115 +13,123 @@ Soft ambient lighting, balanced audio with EQ and volume boost, cleaner cinema l
 
 **Detailed description**
 
-Turn your YouTube sessions into a comfortable, theater-like experience.
+Bring the colours of your video beyond the player.
 
-CineGlow matches the glow around the player to the video. New installs start in Classic Mode unless a synced preference selects ScreenX.
+CineGlow adds ambient lighting around YouTube videos, with audio controls, cinema layouts and playback tools you can adjust while watching.
 
-Beyond lighting, CineGlow brings together the everyday controls you usually have to hunt down in separate extensions: an optional Volume Normalizer that prevents sudden loudness jumps while respecting your YouTube volume bar, a 5-band graphic equalizer, an A-B Section Looper, SponsorBlock & chapter skipping, a clean floating speed dial, one-click frame snapshots, and distraction-free theater & Lights Out modes.
+New installations turn on ScreenX, Ad blocker, Auto-crop, Hide info cards, Hide scrollbar and Hide end screens by default. CineGlow keeps any preferences you’ve already synced.
 
----
+AMBIENT LIGHTING
 
-AMBIENT LIGHTING THAT FITS YOUR ROOM
+• Match the light around the player to the colours in your video.
+• Choose Classic glow or four-sided ScreenX lighting.
+• Adjust brightness, blur, spread, saturation and smoothness in Classic Mode.
+• Control individual edges or choose a lighting preset.
+• In Classic mode, let the glow pulse with the bass.
 
-• ScreenX Mode extends the image along all four edges.
-• Classic Mode offers Subtle, Balanced, Vivid and Custom presets.
-• Independent Edge Controls: Turn glow on or off for top, bottom, left, or right sides.  
-• Audio-Reactive Mode: Pulse lighting intensity subtly with bass energy in music videos and concerts.  
-• PiP Glow: Keep the ambient mood running on the watch page while watching in Picture-in-Picture.
+AUDIO CONTROLS
 
-SOUND CONTROLS THAT ACTUALLY WORK
+• Reduce differences between quiet dialogue and louder scenes with Volume Normalizer.
+• Adjust five equalizer bands or choose an audio preset.
+• Boost bass and vocals, or increase playback volume up to 300% with peak limiting.
 
-• Volume Normalizer (Opt-In): Smoothly evens out quiet dialogue and loud effects while tracking YouTube's volume bar.  
-• Volume Boost: Safely amplify quiet speakers up to 300% with peak-limiting protection.  
-• Bass & Vocal Boosters: Add warmth with an 80 Hz low-shelf bass boost or lift speech clarity around 2.5 kHz.  
-• 5-Band Graphic Equalizer: Fine-tune 60 Hz, 250 Hz, 1 kHz, 4 kHz, and 12 kHz (±12 dB), or pick curated presets (Flat, Bass, Vocal, Rock, Pop, EDM).
+CINEMA AND VIEWING LAYOUTS
 
-CLEANER VIDEO & CINEMA LAYOUTS
+• Dim the surrounding page with Lights Out.
+• Hide distractions in Theatre Mode.
+• Crop black bars or fill an ultrawide display.
+• Adjust brightness, contrast and warm tint.
 
-• Framing & Focus: Auto-Crop Black Bars expands widescreen movies cleanly, Fill Ultrawide Screen zooms 21:9 videos, Clean Theater Mode auto-hides the header, and Lights Out dims surrounding UI (Shift+D).  
-• Picture Filters: Tweak video Brightness, Contrast, or add a soothing Warm Tint before sleep.  
-• Lock Video Quality & Speed: Opt-in quality locking (720p, 1080p, 1440p, 4K, or Max) plus Default Playback Speed (0.1×–2.0×) and Codec Blockers (AV1, VP9, 30fps cap).
+PLAYBACK TOOLS
 
-HANDY PLAYER TOOLS & STREAMING COMFORT
+• Set a preferred playback speed or video quality.
+• Repeat a section with the A–B looper.
+• Check playback resolution, frame rate and dropped frames.
+• Use Picture-in-Picture, frame snapshots and local recording for content you have permission to capture.
 
-• Floating Player Toolbar: Quick access to Picture-in-Picture, PNG Frame Snapshots, local video recording (MKV/WebM/MP4 with audio track status), and a 0.1×–10× Speed Menu.  
-• A-B Section Looper: Repeat any segment with `[` Set A, `]` Set B, `\` Toggle, `Esc`/`Backspace` Clear, timeline range markers, and on-player HUD.  
-• Ad Blocker and SponsorBlock are off unless enabled. SponsorBlock sends the video ID and selected categories to sponsor.ajay.app. Chapter hints only add markers.
-• Real-Time Stats HUD: Draggable telemetry overlay showing FPS, dropped frames, resolution, bitrate, codec/color info, and frame timing.  
-• Optional Page Controls: Auto-Pause on tab/app switch, Return Dislikes, Hide Shorts, Hide AI Videos *(Testing Phase)*, Hide End Screens, and Restore Annotations.
+AD BLOCKING AND PAGE CONTROLS
 
-PRIVACY FIRST & BUILT TO STAY QUIET
+Ad blocker filters requests locally. If an ad still loads, CineGlow tries to hide and mute it, speed it up and use YouTube’s Skip button when available. You may still have to wait for playback to start.
 
-• No account required, no analytics trackers, and no developer-run telemetry servers.  
-• Preferences sync across signed-in Chrome browsers via standard `chrome.storage.sync`.  
-• Sleeps cleanly when paused or backgrounded to minimize CPU and battery usage.
+SponsorBlock can skip or fast-forward community-submitted segments. YouTube chapter hints appear as possible sponsor markers.
 
-HOW TO GET STARTED
+Hide info cards removes the player’s info button, card teasers and the sidebar’s Description shortcut. You can control end screens separately. You can also hide Shorts and videos carrying YouTube’s AI-content disclosure.
 
-1. Install CineGlow and open any YouTube video.  
-2. Click the CineGlow icon in your toolbar to open your controls.  
-3. Customize Glow, Video, Audio, and Tools settings directly for your setup.
+PRIVACY AND OPTIONAL ONLINE SERVICES
 
-SOURCE CODE
+Lighting and audio processing happen in your browser. Screenshots and recordings are saved on your computer.
 
-https://github.com/ManoharVit/YouTube-CineGlow
+Three optional features contact external services after you approve them.
 
-**Category**  
-Photos
+• SponsorBlock sends the video ID and selected segment categories to sponsor.ajay.app.
+• Return Dislikes sends the video ID to returnyoutubedislikeapi.com.
+• Restore Annotations uses the video ID to request archived annotations from storage.googleapis.com.
 
-**Single purpose**  
-Customise YouTube viewing with ambient lighting and related playback, audio, display, and player controls.
+These requests may include unlisted or private video IDs. Each service can be turned off independently. Approvals apply only to this Chrome profile, even after an upgrade.
 
-**Primary language**  
+CineGlow has no developer-run analytics service. Chrome can sync your display, audio and playback preferences when synchronization is enabled.
+
+GETTING STARTED
+
+1. Install CineGlow and open a YouTube video.
+2. Click the CineGlow icon in your browser toolbar.
+3. Adjust Glow, Video, Audio and Tools to suit your preferences.
+
+Privacy policy
+https://github.com/ManoharVit/YouTube-CineGlow/blob/main/PRIVACY.md
+
+Spring stills © Blender Foundation, cloud.blender.org/spring, CC BY 4.0. Shown with CineGlow overlays.
+https://creativecommons.org/licenses/by/4.0/
+
+**Category**
+
+Functionality & UI
+
+**Single purpose**
+
+CineGlow customizes YouTube viewing through ambient lighting and related audio, playback, display and player controls.
+
+**Primary language**
+
 English
 
 ## Graphics and assets
 
-| Asset | Current file dimensions | File |
+| Order | Feature | Screenshot (1280 × 800) |
 |---|---|---|
-| Store icon | 128×128 | `icons/icon-128.png` |
-| Medium icon | 48×48 | `icons/icon-48.png` |
-| Action/UI icon | 32×32 | `icons/icon-32.png` |
-| Toolbar icon | 16×16 | `icons/icon-16.png` |
-| Ambient lighting screenshot | 1280×800 | `store_assets/screenshot_1_ambient_lighting.png` |
-| Playback settings screenshot | 1280×800 | `store_assets/screenshot_2_playback_settings.png` |
-| Stats screenshot | 1280×800 | `store_assets/screenshot_3_stats_overlay.png` |
-| Theatre screenshot | 1280×800 | `store_assets/screenshot_4_theatre_mode.png` |
-| 4K snap, SponsorBlock & ultrawide fill screenshot | 1280×800 | `store_assets/screenshot_5_frame_snap.png` |
-| ScreenX 4-sided glow screenshot | 1280×800 | `store_assets/screenshot_6_screenx_glow.png` |
-| Auto-crop screenshot | 1280×800 | `store_assets/screenshot_autocrop_blackbars.png` |
-| Demo video (`1080p30`, H.264/AAC) | 1920×1080 | `store_assets/YouTube_CineGlow_Pro_Demo.mp4` |
-| Small promo tile | 440×280 | `store_assets/promo_tile_440x280.png` |
-| Marquee promo | 1400×560 | `store_assets/marquee_promo_1400x560.png` |
+| 1 | ScreenX | screenshot_6_screenx_glow |
+| 2 | Classic glow and popup | screenshot_1_ambient_lighting |
+| 3 | Audio equalizer and normalization | screenshot_7_audio_eq |
+| 4 | Speed and playback controls | screenshot_2_playback_settings |
+| 5 | Theatre Mode | screenshot_4_theatre_mode |
 
-*(Chrome Web Store allows up to 5 screenshots per listing; pick 5 of the 7 `1280×800` screenshots above—recommended: `screenshot_1`, `screenshot_6`, `screenshot_5`, `screenshot_2`, and `screenshot_3`—with matching `.jpg` 24-bit exports alongside each `.png`.)*
+Use one export per screenshot. Keep Stats, Frame Snap and Auto-Crop in the [extended gallery](../store_assets/README.md).
+
+- [Store icon](../icons/icon-128.png) · 128 × 128 with 16 pixels of transparent padding on each side
+- [Small tile](../store_assets/promo_tile_440x280.png) · 440 × 280
+- [Marquee](../store_assets/marquee_promo_1400x560.png) · 1400 × 560
+- [Local demo](../store_assets/YouTube_CineGlow_Pro_Demo.mp4) · 1920 × 1080, 30 fps, 96 seconds. Leave the optional video field empty until the replacement has an approved YouTube URL.
 
 ## Permission explanations
 
-This table matches the permissions in `manifest.json` for v3.1.0.
+| Permission | Reason |
+|---|---|
+| `storage` | Save synced preferences, local service approvals, the annotation cache and local interface state. Read managed browser policies. |
+| `declarativeNetRequest` | Apply bundled ad and tracker rules to requests initiated on supported YouTube pages when Ad Blocker is on. |
+| `scripting` | Register player codec and frame-rate controls when selected by the user. |
+| `alarms` | Check managed browser policies and the emergency disable setting every five minutes. |
+| `https://*.youtube.com/*` | Provide lighting, audio, playback and layout controls on supported YouTube pages. |
+| `https://sponsor.ajay.app/*` (optional) | Retrieve community segment times using the video ID and selected categories. |
+| `https://returnyoutubedislikeapi.com/*` (optional) | Retrieve community dislike statistics using the video ID. |
+| `https://storage.googleapis.com/*` (optional) | Retrieve archived XML from the configured Google Cloud Storage bucket using the video ID. |
 
-| Permission or host | Type | Use |
-|---|---|---|
-| `storage` | Permission | Save user preferences via Chrome Sync, cache archived annotation XML and local UI/kill-switch state in local storage, and read enterprise MDM policies from `storage.managed`. |
-| `declarativeNetRequest` | Permission | Apply bundled ad/tracker blocking rules without inspecting or logging request bodies. |
-| `scripting` | Permission | Register dynamic MAIN-world scripts when users opt into AV1, VP9, or 60fps stream blockers. |
-| `alarms` | Permission | Run MV3-compliant non-persistent service worker scheduling without persistent background timers. |
-| `https://*.youtube.com/*` | Host permission | Inject ambient glow rendering, Web Audio DSP, layout controls, and the floating player toolbar on YouTube pages (excluding `studio`, `accounts`, and `consent` subdomains). |
-| `https://sponsor.ajay.app/*` | Host permission | Fetch SponsorBlock segment timestamps for videos when SponsorBlock is enabled (overridable via enterprise policy). |
-| `https://returnyoutubedislikeapi.com/*` | Host permission | Optional opt-in feature: retrieve community like/dislike statistics when Return Dislikes is enabled. |
-| `https://storage.googleapis.com/*` | Host permission | Optional opt-in feature: retrieve archived annotation XML when Restore Annotations is enabled. |
+Content scripts match HTTP and HTTPS YouTube pages, including feeds and Shorts. Studio, accounts and consent subdomains are excluded. The annotation request uses a fixed bucket and validated path on a shared origin. CineGlow captures media from the player without tabCapture.
 
-The manifest does not request `tabCapture`. Recording captures the video element stream locally in the browser and triggers standard local file downloads.
+## Privacy review
 
-## Data use
+Compare Web history with the video-ID lookups and Website content with the local processing of page, audio and video content. Confirm the current dashboard categories and certifications before submission. The extension runs bundled code. Optional services return data. Review the [privacy policy](../PRIVACY.md) alongside the form.
 
-The extension handles synced preferences, optional video-ID lookups (SponsorBlock, Return Dislikes, Restore Annotations), an annotation/kill-switch local cache, and user-initiated local screenshot/clip downloads.
-
-The project's data-use declarations are:
-
-- Data is not sold to third parties.
-- Data is not used for purposes unrelated to the extension's functionality.
-- Data is not used for creditworthiness or lending purposes.
+CineGlow does not sell user data, use it for unrelated purposes or assess creditworthiness. Before any repository visibility change, move the policy to a public URL, update all links and verify access while signed out.
 
 ## Privacy policy and distribution
 

@@ -1,0 +1,49 @@
+/* Match the same ad states as youtube-ads.js. Keep the media element playing. */
+html.aura-adblock :is(#movie_player, #shorts-player, .html5-video-player):is(.ad-showing, .ad-interrupting) video {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+/* Preserve YouTube's layout so a ready Skip can be distinguished from a
+   display:none placeholder. Descendants can override inherited visibility
+   and pointer events, so mask them too. */
+html.aura-adblock :is(#movie_player, #shorts-player, .html5-video-player):is(.ad-showing, .ad-interrupting) :is(
+  .video-ads, .video-ads *,
+  .ytp-ad-module, .ytp-ad-module *,
+  .ytp-ad-player-overlay, .ytp-ad-player-overlay *,
+  .ytp-ad-player-overlay-layout, .ytp-ad-player-overlay-layout *,
+  .ytp-ad-overlay-container, .ytp-ad-overlay-container *,
+  .ytp-ad-clickable-overlay, .ytp-ad-clickable-overlay *,
+  .ytp-ad-action-interstitial, .ytp-ad-action-interstitial *,
+  .ytp-ad-preview-container, .ytp-ad-preview-container *,
+  .ytp-ad-skip-button-slot, .ytp-ad-skip-button-slot *,
+  .ytp-ad-skip-ad-slot, .ytp-ad-skip-ad-slot *,
+  .ytp-ad-skip-button-container, .ytp-ad-skip-button-container *,
+  .ytp-ad-skip-button-modern, .ytp-ad-skip-button-modern *,
+  .ytp-ad-skip-button, .ytp-ad-skip-button *,
+  .ytp-skip-ad-button, .ytp-skip-ad-button *,
+  [id^="skip-button:"], [id^="skip-button:"] *,
+  .ytp-video-interstitial-buttoned-centered-layout, .ytp-video-interstitial-buttoned-centered-layout *,
+  .ytp-timed-pie-countdown, .ytp-timed-pie-countdown *
+) {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: none !important;
+}
+
+html.aura-adblock :is(#movie_player, #shorts-player, .html5-video-player):is(.ad-showing, .ad-interrupting) :is(
+  .ytp-ad-badge,
+  .ytp-ad-text,
+  .ytp-ad-persistent-progress-bar-container,
+  .ytp-caption-window-container,
+  .ytp-cued-thumbnail-overlay
+) {
+  display: none !important;
+}
+
+/* Both glow layers can show colors sampled from an otherwise hidden ad. */
+html.aura-adblock:has(:is(#movie_player, #shorts-player, .html5-video-player):is(.ad-showing, .ad-interrupting):not([hidden], [hidden] *))
+  :is(#aura-ambient-canvas, #cinematics, #cinematics-container) {
+  visibility: hidden !important;
+}

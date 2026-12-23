@@ -8,494 +8,427 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <!-- Unified Ambient Top Strip -->
   <header class="app-header">
-    <div class="brand">
-      <div class="brand-logo-wrap">
-        <img src="../icons/icon-48.png" width="16" height="16" alt="CineGlow" class="brand-logo">
-      </div>
-      <div class="brand-meta">
-        <div class="brand-title-row">
-          <h1 class="brand-title">CineGlow</h1>
-          <span class="header-version-pill">v3.1.0</span>
-        </div>
-        <div class="hero-label-row">
-          <span class="hero-title" id="heroTitle">Ambient Lighting</span>
-          <span class="hero-status-sep" aria-hidden="true">·</span>
-          <span class="hero-status-tag" id="masterStatusTag" aria-live="polite">CHECKING</span>
-        </div>
-      </div>
-    </div>
-    <div class="header-right">
-      <label class="switch modern-switch hero-switch" for="enabled">
-        <input type="checkbox" id="enabled" aria-labelledby="heroTitle">
-        <span class="track"><span class="thumb"></span></span>
-      </label>
-    </div>
+    <img src="../icons/icon-48.png" width="20" height="20" alt="">
+    <h1>CineGlow</h1>
+    <span id="masterStatusTag" role="status">Checking…</span>
+    <label class="power" title="Turn ambient glow on or off">
+      <input type="checkbox" id="enabled" role="switch" aria-label="Ambient glow">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M6.6 5.8a9 9 0 1 0 10.8 0"/></svg>
+    </label>
+    <button type="button" id="headerAbout" aria-label="Settings and about" aria-controls="aboutSection" title="Settings and about">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.75"/><circle cx="12" cy="12" r="1.75"/><circle cx="19" cy="12" r="1.75"/></g></svg>
+    </button>
   </header>
+  <p id="lookupStatus" role="status" aria-live="polite"></p>
 
   <main id="controls">
-    <div class="category-nav" role="tablist" aria-label="Sections">
-      <button type="button" role="tab" id="tab-lighting" class="nav-pill active" data-target="glowSection" aria-controls="glowSection" aria-selected="true">
-        <span>Glow</span>
+    <nav class="category-nav" role="tablist" aria-label="Sections" aria-orientation="vertical">
+      <button type="button" role="tab" id="tab-lighting" class="nav-pill active" data-target="glowSection" aria-controls="glowSection" aria-selected="true" tabindex="0">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="14" height="10" rx="2"/><path d="M12 2v2m0 16v2M2 11v2m20-2v2M4 4l1 1m14 14 1 1M20 4l-1 1M5 19l-1 1"/></svg>
+        Glow
       </button>
-      <button type="button" role="tab" id="tab-video" class="nav-pill" data-target="videoSection" aria-controls="videoSection" aria-selected="false">
-        <span>Video</span>
+      <button type="button" role="tab" id="tab-video" class="nav-pill" data-target="videoSection" aria-controls="videoSection" aria-selected="false" tabindex="-1">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="m10 9 5 3-5 3Z"/></svg>
+        Video
       </button>
-      <button type="button" role="tab" id="tab-audio" class="nav-pill" data-target="audioSection" aria-controls="audioSection" aria-selected="false">
-        <span>Audio</span>
+      <button type="button" role="tab" id="tab-audio" class="nav-pill" data-target="audioSection" aria-controls="audioSection" aria-selected="false" tabindex="-1">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 9v6"/></svg>
+        Audio
       </button>
-      <button type="button" role="tab" id="tab-tools" class="nav-pill" data-target="toolsSection" aria-controls="toolsSection" aria-selected="false">
-        <span>Tools</span>
+      <button type="button" role="tab" id="tab-tools" class="nav-pill" data-target="toolsSection" aria-controls="toolsSection" aria-selected="false" tabindex="-1">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3m4 0h11M3 12h11m4 0h3M3 18h4m4 0h10"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>
+        Tools
       </button>
-    </div>
+      <button type="button" role="tab" id="tab-about" class="nav-pill" data-target="aboutSection" aria-controls="aboutSection" aria-selected="false" tabindex="-1">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M11 11h1v6m-1 0h2M12 7v.5"/></svg>
+        About
+      </button>
+    </nav>
 
-    <!-- 1. Lighting -->
-    <section class="modern-card section-dropdown glow-settings" id="glowSection" role="tabpanel" aria-labelledby="tab-lighting">
-      <div class="section-body">
-        <div class="control-row">
-          <div class="row-info">
-            <span class="row-title" id="screenXTitle">ScreenX Mode</span>
-            <span class="row-desc">Full 4-sided glow extension</span>
+    <button type="button" id="reset" aria-haspopup="dialog"
+            title="Reset all settings and remove online service access">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3.5 10a8.7 8.7 0 1 1 1.7 8"/></svg>
+      Reset All
+    </button>
+
+    <section class="section-dropdown" id="glowSection" role="tabpanel" aria-labelledby="tab-lighting">
+      <div class="panel-heading">
+        <h2>Glow</h2>
+        <button type="button" id="glowReset" class="section-reset" aria-haspopup="dialog"
+                aria-label="Reset Glow settings" title="Reset Glow settings">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3.5 10a8.7 8.7 0 1 1 1.7 8"/></svg> Reset
+        </button>
+      </div>
+      <div class="editor-preview" role="img" aria-label="Sunset scene with your current settings">
+        <span class="preview-glow"></span>
+        <span class="preview-frame"></span>
+        <span class="preview-guides"></span>
+      </div>
+      <p class="glow-off-note">Glow is off. Your settings are saved. Video, audio and tools still work.</p>
+      <div class="glow-tuning">
+        <div class="mode-bar">
+          <div class="mode-options" role="radiogroup" aria-label="Glow mode">
+            <label><input type="radio" name="glowMode" id="useClassicGlow">Classic</label>
+            <label><input type="radio" name="glowMode" id="screenXMode">ScreenX</label>
           </div>
-          <label class="switch modern-switch" for="screenXMode">
-            <input type="checkbox" id="screenXMode" aria-labelledby="screenXTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
+          <select id="fps" aria-label="Refresh rate">
+            <option value="15">15 fps</option>
+            <option value="30">30 fps</option>
+            <option value="60">60 fps</option>
+          </select>
         </div>
-
-        <p class="screenx-lock-note" id="screenXLockNote">
-          Classic uses your saved glow settings.
-        </p>
-        <button type="button" class="note-reload-btn" id="useClassicGlow" hidden>Use Classic tuning</button>
-
         <div class="preset-row screenx-lockable">
-          <span class="preset-row-label" id="glowPresetsLabel">
-            <svg class="lock-glyph" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            Preset
-          </span>
+          <span id="glowPresetsLabel">Preset</span>
           <div class="segmented-control" role="group" aria-labelledby="glowPresetsLabel">
             <button type="button" class="glow-preset-pill" data-preset="subtle" aria-pressed="false">Subtle</button>
             <button type="button" class="glow-preset-pill active" data-preset="balanced" aria-pressed="true">Balanced</button>
             <button type="button" class="glow-preset-pill" data-preset="vivid" aria-pressed="false">Vivid</button>
-            <button type="button" class="glow-preset-pill" data-preset="custom" aria-pressed="false">Custom</button>
           </div>
         </div>
-
-        <div class="slider-group screenx-lockable">
+        <div class="screenx-lockable">
           <div class="slider-row">
-            <div class="slider-header">
-              <label for="opacity" id="opacity-label">Intensity</label>
-              <div class="val-badge"><input type="number" id="opacity-val" min="0" max="100" aria-label="Intensity percentage"><span>%</span></div>
-            </div>
+            <label for="opacity" id="opacity-label">Intensity</label>
             <input type="range" id="opacity" min="0" max="100" step="1">
+            <div class="val-badge"><input type="number" id="opacity-val" min="0" max="100" step="1" aria-label="Intensity in percent"><span aria-hidden="true">%</span></div>
           </div>
-
           <div class="slider-row">
-            <div class="slider-header">
-              <label for="spread" id="spread-label">Spread</label>
-              <div class="val-badge"><input type="number" id="spread-val" min="100" max="500" aria-label="Spread percentage"><span>%</span></div>
-            </div>
+            <label for="spread" id="spread-label">Spread</label>
             <input type="range" id="spread" min="100" max="500" step="1">
+            <div class="val-badge"><input type="number" id="spread-val" min="100" max="500" step="1" aria-label="Spread in percent"><span aria-hidden="true">%</span></div>
           </div>
-
           <div class="slider-row">
-            <div class="slider-header">
-              <label for="smoothness" id="smoothness-label">Smoothness</label>
-              <div class="val-badge"><input type="number" id="smoothness-val" min="0" max="100" aria-label="Smoothness percentage"><span>%</span></div>
-            </div>
+            <label for="smoothness" id="smoothness-label">Smoothness</label>
             <input type="range" id="smoothness" min="0" max="100" step="1">
+            <div class="val-badge"><input type="number" id="smoothness-val" min="0" max="100" step="1" aria-label="Smoothness in percent"><span aria-hidden="true">%</span></div>
           </div>
         </div>
-
         <div class="direction-row">
-          <div class="direction-info">
-            <span class="direction-title" id="directionsLabel">Active Edges</span>
-          </div>
-          <div class="directions-pad-wrap">
-            <div class="directions-pad" role="group" aria-labelledby="directionsLabel">
-              <button type="button" class="dir-btn top" id="glowTop" title="Top Edge" aria-label="Top edge glow" aria-pressed="true"></button>
-              <button type="button" class="dir-btn right" id="glowRight" title="Right Edge" aria-label="Right edge glow" aria-pressed="true"></button>
-              <button type="button" class="dir-btn bottom" id="glowBottom" title="Bottom Edge" aria-label="Bottom edge glow" aria-pressed="true"></button>
-              <button type="button" class="dir-btn left" id="glowLeft" title="Left Edge" aria-label="Left edge glow" aria-pressed="true"></button>
-              <div class="dir-center" aria-hidden="true">
-                <svg viewBox="0 0 16 16" width="10" height="10" fill="currentColor"><rect x="3" y="4" width="10" height="8" rx="1"/></svg>
-              </div>
-            </div>
+          <span id="directionsLabel">Active edges</span>
+          <div class="directions-pad" role="group" aria-labelledby="directionsLabel">
+            <button type="button" class="dir-btn" id="glowTop" title="Top edge" aria-label="Top edge glow" aria-pressed="true">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1.5"/><path stroke-width="2.8" d="M4 6h16"/></svg>
+            </button>
+            <button type="button" class="dir-btn" id="glowRight" title="Right edge" aria-label="Right edge glow" aria-pressed="true">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1.5"/><path stroke-width="2.8" d="M20 6v12"/></svg>
+            </button>
+            <button type="button" class="dir-btn" id="glowBottom" title="Bottom edge" aria-label="Bottom edge glow" aria-pressed="true">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1.5"/><path stroke-width="2.8" d="M4 18h16"/></svg>
+            </button>
+            <button type="button" class="dir-btn" id="glowLeft" title="Left edge" aria-label="Left edge glow" aria-pressed="true">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1.5"/><path stroke-width="2.8" d="M4 6v12"/></svg>
+            </button>
           </div>
         </div>
-
-        <details class="advanced-adjustments-block screenx-lockable" id="advancedGlowDetails">
-          <summary class="advanced-summary">
-            <span>Fine-Tuning (Blur, Color, Fade)</span>
-            <svg class="chevron-sm" viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg>
+        <details id="advancedGlowDetails">
+          <summary>
+            <span class="screenx-lockable">Fine tuning</span>
+            <span class="screenx-only">Fade-in</span>
           </summary>
-          <div class="advanced-body">
+          <div class="screenx-lockable">
             <div class="slider-row">
-              <div class="slider-header">
-                <label for="blur" id="blur-label">Blur Radius</label>
-                <div class="val-badge"><input type="number" id="blur-val" min="0" max="150" aria-label="Blur radius in pixels"><span>px</span></div>
-              </div>
+              <label for="blur" id="blur-label">Blur radius</label>
               <input type="range" id="blur" min="0" max="150" step="1">
+              <div class="val-badge"><input type="number" id="blur-val" min="0" max="150" step="1" aria-label="Blur radius in pixels"><span aria-hidden="true">px</span></div>
             </div>
-
             <div class="slider-row">
-              <div class="slider-header">
-                <label for="saturation" id="saturation-label">Saturation</label>
-                <div class="val-badge"><input type="number" id="saturation-val" min="0" max="150" aria-label="Saturation percentage"><span>%</span></div>
-              </div>
+              <label for="saturation" id="saturation-label">Saturation</label>
               <input type="range" id="saturation" min="0" max="150" step="1">
+              <div class="val-badge"><input type="number" id="saturation-val" min="0" max="150" step="1" aria-label="Saturation in percent"><span aria-hidden="true">%</span></div>
             </div>
-
             <div class="slider-row">
-              <div class="slider-header">
-                <label for="contrast" id="contrast-label">Contrast</label>
-                <div class="val-badge"><input type="number" id="contrast-val" min="0" max="200" aria-label="Contrast percentage"><span>%</span></div>
-              </div>
+              <label for="contrast" id="contrast-label">Contrast</label>
               <input type="range" id="contrast" min="0" max="200" step="1">
+              <div class="val-badge"><input type="number" id="contrast-val" min="0" max="200" step="1" aria-label="Contrast in percent"><span aria-hidden="true">%</span></div>
             </div>
-
             <div class="slider-row">
-              <div class="slider-header">
-                <label for="brightness" id="brightness-label">Brightness</label>
-                <div class="val-badge"><input type="number" id="brightness-val" min="20" max="200" aria-label="Brightness percentage"><span>%</span></div>
-              </div>
+              <label for="brightness" id="brightness-label">Brightness</label>
               <input type="range" id="brightness" min="20" max="200" step="1">
+              <div class="val-badge"><input type="number" id="brightness-val" min="20" max="200" step="1" aria-label="Brightness in percent"><span aria-hidden="true">%</span></div>
             </div>
-
-            <div class="slider-row">
-              <div class="slider-header">
-                <label for="fadeInDuration" id="fadeInDuration-label">Fade-In</label>
-                <div class="val-badge"><input type="number" id="fadeInDuration-val" min="0" max="10" step="0.1" aria-label="Fade-in duration in seconds"><span>s</span></div>
-              </div>
-              <input type="range" id="fadeInDuration" min="0" max="10" step="0.1">
-            </div>
+          </div>
+          <div class="slider-row">
+            <label for="fadeInDuration" id="fadeInDuration-label">Fade-in</label>
+            <input type="range" id="fadeInDuration" min="0" max="10" step="0.1">
+            <div class="val-badge"><input type="number" id="fadeInDuration-val" min="0" max="10" step="0.1" aria-label="Fade-in duration in seconds"><span aria-hidden="true">s</span></div>
           </div>
         </details>
-
-        <div class="control-row">
-          <span class="row-title" id="pipTitle">PiP Glow</span>
-          <label class="switch modern-switch" for="enableInPiP">
-            <input type="checkbox" id="enableInPiP" aria-labelledby="pipTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="control-row screenx-lockable">
-          <span class="row-title" id="audioReactiveTitle">Bass-Reactive Glow</span>
-          <label class="switch modern-switch" for="audioReactive">
-            <input type="checkbox" id="audioReactive" aria-labelledby="audioReactiveTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="select-row">
-          <label for="fps">Refresh Rate</label>
-          <div class="select-container">
-            <select id="fps" class="modern-select">
-              <option value="15">15 fps (low power)</option>
-              <option value="30">30 fps (balanced)</option>
-              <option value="60">60 fps (high)</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="section-footer-row">
-          <button type="button" class="section-reset-btn" id="glowReset" title="Reset Glow settings to defaults">
-            <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-            <span>Reset Glow</span>
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <!-- 2. Video & Playback -->
-    <section class="modern-card section-dropdown" id="videoSection" role="tabpanel" aria-labelledby="tab-video" hidden>
-      <div class="section-body">
-        <div class="sub-header">
-          <span>Framing &amp; Focus</span>
-        </div>
-
-        <div class="control-row">
-          <span class="row-title" id="blackBarsTitle">Auto-Crop Black Bars</span>
-          <label class="switch modern-switch" for="removeBlackBars">
-            <input type="checkbox" id="removeBlackBars" aria-labelledby="blackBarsTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="control-row">
-          <div class="row-info">
-            <span class="row-title" id="ultrawideTitle">Fill Ultrawide Screen</span>
-            <span class="row-desc">Zoom 21:9 videos to fill viewport</span>
-          </div>
-          <label class="switch modern-switch" for="ultrawideZoom">
-            <input type="checkbox" id="ultrawideZoom" aria-labelledby="ultrawideTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="control-row">
-          <div class="row-info">
-            <span class="row-title" id="theaterTitle">Clean Theater Mode</span>
-            <span class="row-desc">Enlarges the player and hides the header, recommendations, description and comments. Live chat stays available.</span>
-          </div>
-          <label class="switch modern-switch" for="hideInTheater">
-            <input type="checkbox" id="hideInTheater" aria-labelledby="theaterTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="control-row">
-          <span class="row-title" id="scrollbarTitle">Hide Scrollbar</span>
-          <label class="switch modern-switch" for="hideScrollbar">
-            <input type="checkbox" id="hideScrollbar" aria-labelledby="scrollbarTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="control-row">
-          <div class="row-info">
-            <span class="row-title" id="lightsOutTitle">Lights Out Mode</span>
-            <span class="row-desc">Dim surrounding UI (Shift+D)</span>
-          </div>
-          <label class="switch modern-switch" for="lightsOut">
-            <input type="checkbox" id="lightsOut" aria-labelledby="lightsOutTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="slider-row" id="lightsOutOpacityRow">
-          <div class="slider-header">
-            <label for="lightsOutOpacity" id="lightsOutOpacityTitle">Dimming</label>
-            <div class="val-badge text-only"><span id="lightsOutOpacityVal">95%</span></div>
-          </div>
-          <input type="range" id="lightsOutOpacity" min="50" max="100" step="5" value="95" aria-labelledby="lightsOutOpacityTitle">
-        </div>
-
-        <div class="sub-header">
-          <span>Picture Filters</span>
-        </div>
-        <div class="slider-group">
-          <div class="slider-row">
-            <div class="slider-header">
-              <label for="videoBrightness" id="videoBrightness-label">Brightness</label>
-              <div class="val-badge"><input type="number" id="videoBrightness-val" min="20" max="200" aria-label="Video brightness percentage"><span>%</span></div>
-            </div>
-            <input type="range" id="videoBrightness" min="20" max="200" step="1">
-          </div>
-
-          <div class="slider-row">
-            <div class="slider-header">
-              <label for="videoContrast" id="videoContrast-label">Contrast</label>
-              <div class="val-badge"><input type="number" id="videoContrast-val" min="20" max="200" aria-label="Video contrast percentage"><span>%</span></div>
-            </div>
-            <input type="range" id="videoContrast" min="20" max="200" step="1">
-          </div>
-
-          <div class="slider-row">
-            <div class="slider-header">
-              <label for="videoSepia" id="videoSepia-label">Warm Tint</label>
-              <div class="val-badge"><input type="number" id="videoSepia-val" min="0" max="100" aria-label="Warm tint percentage"><span>%</span></div>
-            </div>
-            <input type="range" id="videoSepia" min="0" max="100" step="1">
-          </div>
-        </div>
-
-        <div class="sub-header">
-          <span>Playback &amp; Quality</span>
-        </div>
-
-        <div class="control-row">
-          <div class="row-info">
-            <span class="row-title" id="qualityTitle">Lock Video Quality</span>
-            <span class="row-desc">Apply resolution on video load</span>
-          </div>
-          <label class="switch modern-switch" for="qualityEnabled">
-            <input type="checkbox" id="qualityEnabled" aria-labelledby="qualityTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="select-row">
-          <label for="preferredQuality">Resolution</label>
-          <div class="select-container">
-            <select id="preferredQuality" class="modern-select">
-              <option value="highres">Max (8K / 4K)</option>
-              <option value="hd2160">4K (2160p)</option>
-              <option value="hd1440">1440p</option>
-              <option value="hd1080">1080p</option>
-              <option value="hd720">720p</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="slider-row">
-          <div class="slider-header">
-            <label for="preferredSpeed">Default Playback Speed</label>
-            <div class="val-badge text-only"><button type="button" id="preferredSpeedVal" class="speed-reset-btn" title="Click to reset to 1.0×">1.0×</button></div>
-          </div>
-          <input type="range" id="preferredSpeed" min="0.1" max="2.0" step="0.05" value="1.0">
-        </div>
-
-        <div class="sub-header">
-          <span>Codec Blockers</span>
-        </div>
-
-        <div class="control-row">
-          <span class="row-title" id="av1Title">Block AV1</span>
-          <label class="switch modern-switch" for="blockAV1">
-            <input type="checkbox" id="blockAV1" aria-labelledby="av1Title">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="control-row">
-          <span class="row-title" id="vp9Title">Block VP9</span>
-          <label class="switch modern-switch" for="blockVP9">
-            <input type="checkbox" id="blockVP9" aria-labelledby="vp9Title">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="control-row">
-          <span class="row-title" id="fpsBlockTitle">Block 60fps</span>
-          <label class="switch modern-switch" for="block60fps">
-            <input type="checkbox" id="block60fps" aria-labelledby="fpsBlockTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="warning-callout">
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-          <span>Blocking both AV1 and VP9 caps YouTube resolution at 1080p.</span>
-        </div>
-
-        <div class="info-note" id="codecReloadNote" hidden>
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          <span>Reload YouTube tab to apply codec changes.</span>
-          <button type="button" id="codecReloadBtn" class="note-reload-btn" disabled title="Reload active YouTube tab">Reload</button>
-        </div>
-
-        <div class="section-footer-row">
-          <button type="button" class="section-reset-btn" id="videoReset" title="Reset Video settings to defaults">
-            <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-            <span>Reset Video</span>
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <!-- 3. Audio & EQ -->
-    <section class="modern-card section-dropdown" id="audioSection" role="tabpanel" aria-labelledby="tab-audio" hidden>
-      <div class="section-body">
-        <div class="control-row">
-          <div class="row-info">
-            <span class="row-title" id="audioNormalizerTitle">Volume Normalizer</span>
-            <span class="row-desc">Even out loud and quiet scenes</span>
-          </div>
-          <label class="switch modern-switch" for="audioNormalizer">
-            <input type="checkbox" id="audioNormalizer" aria-labelledby="audioNormalizerTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="slider-row">
-          <div class="slider-header">
-            <label for="audioBoost">Volume Boost</label>
-            <div class="val-badge text-only"><span id="audioBoostVal">100%</span></div>
-          </div>
-          <input type="range" id="audioBoost" min="100" max="300" step="10">
-        </div>
-
-        <div class="slider-row">
-          <div class="slider-header">
-            <label for="bassBoost">Bass Boost</label>
-            <div class="val-badge text-only"><span id="bassBoostVal">0 dB</span></div>
-          </div>
-          <input type="range" id="bassBoost" min="0" max="15" step="1" value="0">
-        </div>
-
-        <div class="slider-row">
-          <div class="slider-header">
-            <label for="vocalBoost">Vocal Clarity</label>
-            <div class="val-badge text-only"><span id="vocalBoostVal">0 dB</span></div>
-          </div>
-          <input type="range" id="vocalBoost" min="0" max="12" step="1" value="0">
-        </div>
-
-        <!-- 5-Band Equalizer -->
-        <div class="audio-rack-card">
-          <div class="audio-rack-header">
-            <span class="audio-rack-title" id="eqRackTitle">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
-              5-Band Equalizer
+        <details id="moreGlowSettings" open>
+          <summary>More glow settings</summary>
+          <label class="control-row" for="enableInPiP">
+            <span class="row-info">
+              <span class="row-title" id="pipTitle">Glow in picture-in-picture</span>
             </span>
-            <button type="button" class="audio-reset-link" id="eqReset">Reset EQ</button>
-          </div>
-
-          <div class="audio-preset-pills" role="group" aria-label="Equalizer Presets">
-            <button type="button" class="audio-preset-pill active" data-preset="flat" aria-pressed="true">Flat</button>
-            <button type="button" class="audio-preset-pill" data-preset="bass" aria-pressed="false">Bass</button>
-            <button type="button" class="audio-preset-pill" data-preset="vocal" aria-pressed="false">Vocal</button>
-            <button type="button" class="audio-preset-pill" data-preset="rock" aria-pressed="false">Rock</button>
-            <button type="button" class="audio-preset-pill" data-preset="pop" aria-pressed="false">Pop</button>
-            <button type="button" class="audio-preset-pill" data-preset="electro" aria-pressed="false">EDM</button>
-          </div>
-
-          <div class="eq-hbars-list" role="group" aria-labelledby="eqRackTitle">
-            <div class="eq-hbar-row">
-              <label for="eq60" class="eq-hbar-tag">60Hz</label>
-              <input type="range" class="eq-hbar-slider" id="eq60" min="-12" max="12" step="1" value="0" aria-label="60Hz Sub-Bass gain">
-              <span class="eq-hbar-val" id="eq60Val">0 dB</span>
-            </div>
-            <div class="eq-hbar-row">
-              <label for="eq250" class="eq-hbar-tag">250Hz</label>
-              <input type="range" class="eq-hbar-slider" id="eq250" min="-12" max="12" step="1" value="0" aria-label="250Hz Warmth gain">
-              <span class="eq-hbar-val" id="eq250Val">0 dB</span>
-            </div>
-            <div class="eq-hbar-row">
-              <label for="eq1000" class="eq-hbar-tag">1kHz</label>
-              <input type="range" class="eq-hbar-slider" id="eq1000" min="-12" max="12" step="1" value="0" aria-label="1kHz Midrange gain">
-              <span class="eq-hbar-val" id="eq1000Val">0 dB</span>
-            </div>
-            <div class="eq-hbar-row">
-              <label for="eq4000" class="eq-hbar-tag">4kHz</label>
-              <input type="range" class="eq-hbar-slider" id="eq4000" min="-12" max="12" step="1" value="0" aria-label="4kHz Presence gain">
-              <span class="eq-hbar-val" id="eq4000Val">0 dB</span>
-            </div>
-            <div class="eq-hbar-row">
-              <label for="eq12000" class="eq-hbar-tag">12kHz</label>
-              <input type="range" class="eq-hbar-slider" id="eq12000" min="-12" max="12" step="1" value="0" aria-label="12kHz Air gain">
-              <span class="eq-hbar-val" id="eq12000Val">0 dB</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="section-footer-row">
-          <button type="button" class="section-reset-btn" id="audioReset" title="Reset Audio settings to defaults">
-            <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-            <span>Reset Audio</span>
-          </button>
-        </div>
+            <input type="checkbox" id="enableInPiP" aria-labelledby="pipTitle">
+          </label>
+          <label class="control-row screenx-lockable" id="bassRow" for="audioReactive" hidden>
+            <span class="row-info">
+              <span class="row-title" id="audioReactiveTitle">Bass-reactive glow</span>
+            </span>
+            <input type="checkbox" id="audioReactive" aria-labelledby="audioReactiveTitle">
+          </label>
+        </details>
       </div>
     </section>
 
-    <!-- 4. YouTube Tools -->
-    <section class="modern-card section-dropdown" id="toolsSection" role="tabpanel" aria-labelledby="tab-tools" hidden>
-      <div class="section-body">
-        <div class="info-note">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          <span>Reload a supported YouTube tab if changes need a refresh.</span>
-          <button type="button" id="reloadTabBtn" class="note-reload-btn" disabled title="Reload active YouTube tab">Reload</button>
+    <section class="section-dropdown" id="videoSection" role="tabpanel" aria-labelledby="tab-video" hidden>
+      <div class="panel-heading">
+        <h2>Video</h2>
+        <button type="button" id="videoReset" class="section-reset" aria-haspopup="dialog"
+                aria-label="Reset Video settings" title="Reset Video settings">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3.5 10a8.7 8.7 0 1 1 1.7 8"/></svg> Reset
+        </button>
+      </div>
+      <div class="editor-preview" role="img" aria-label="Sunset scene with your current settings">
+        <span class="preview-glow"></span>
+        <span class="preview-frame"></span>
+        <span class="preview-guides"></span>
+      </div>
+      <label class="control-row" for="removeBlackBars">
+        <span class="row-info">
+          <span class="row-title" id="blackBarsTitle">Auto-crop black bars</span>
+        </span>
+        <input type="checkbox" id="removeBlackBars" aria-labelledby="blackBarsTitle">
+      </label>
+      <label class="control-row" for="ultrawideZoom">
+        <span class="row-info">
+          <span class="row-title" id="ultrawideTitle">Fill ultrawide screen</span>
+          <span class="row-desc" id="ultrawideZoomHelp">Zoom 21:9 videos to fill the screen.</span>
+        </span>
+        <input type="checkbox" id="ultrawideZoom" aria-labelledby="ultrawideTitle" aria-describedby="ultrawideZoomHelp">
+      </label>
+      <div class="slider-row">
+        <label for="preferredSpeed">Playback speed</label>
+        <input type="range" id="preferredSpeed" title="Double-click to reset speed to 1.0×" min="0.1" max="2.0" step="0.05" value="1.0">
+        <div class="val-badge"><input type="number" id="preferredSpeedVal" min="0.1" max="2.0" step="0.05" aria-label="Playback speed multiplier"><span aria-hidden="true">×</span></div>
+      </div>
+      <button type="button" class="quiet" id="resetPlaybackSpeed">Reset speed to 1.0×</button>
+      <label class="control-row" for="qualityEnabled">
+        <span class="row-info">
+          <span class="row-title" id="qualityTitle">Lock video quality</span>
+          <span class="row-desc" id="qualityEnabledHelp">Apply the selected resolution when a video loads.</span>
+        </span>
+        <input type="checkbox" id="qualityEnabled" aria-labelledby="qualityTitle" aria-describedby="qualityEnabledHelp">
+      </label>
+      <div class="select-row" id="resolutionRow">
+        <label for="preferredQuality">Resolution</label>
+        <div class="select-container">
+          <select id="preferredQuality" class="modern-select">
+            <option value="highres">Max (8K / 4K)</option>
+            <option value="hd2160">4K (2160p)</option>
+            <option value="hd1440">1440p</option>
+            <option value="hd1080">1080p</option>
+            <option value="hd720">720p</option>
+          </select>
         </div>
+      </div>
 
-        <div class="sub-header">
-          <span>Playback</span>
+      <details open>
+        <summary>Picture filters</summary>
+        <div class="slider-row">
+          <label for="videoBrightness" id="videoBrightness-label">Brightness</label>
+          <input type="range" id="videoBrightness" min="20" max="200" step="1">
+          <div class="val-badge"><input type="number" id="videoBrightness-val" min="20" max="200" step="1" aria-label="Video brightness in percent"><span aria-hidden="true">%</span></div>
         </div>
+        <div class="slider-row">
+          <label for="videoContrast" id="videoContrast-label">Contrast</label>
+          <input type="range" id="videoContrast" min="20" max="200" step="1">
+          <div class="val-badge"><input type="number" id="videoContrast-val" min="20" max="200" step="1" aria-label="Video contrast in percent"><span aria-hidden="true">%</span></div>
+        </div>
+        <div class="slider-row">
+          <label for="videoSepia" id="videoSepia-label">Warm tint</label>
+          <input type="range" id="videoSepia" min="0" max="100" step="1">
+          <div class="val-badge"><input type="number" id="videoSepia-val" min="0" max="100" step="1" aria-label="Warm tint in percent"><span aria-hidden="true">%</span></div>
+        </div>
+      </details>
+      <details open>
+        <summary>Viewing</summary>
+        <label class="control-row" for="hideInTheater">
+          <span class="row-info">
+            <span class="row-title" id="theaterTitle">Clean theater mode</span>
+            <span class="row-desc" id="hideInTheaterHelp">Enlarge the player and hide surrounding content. Live chat stays visible.</span>
+          </span>
+          <input type="checkbox" id="hideInTheater" aria-labelledby="theaterTitle" aria-describedby="hideInTheaterHelp">
+        </label>
+        <label class="control-row" for="hideScrollbar">
+          <span class="row-info">
+            <span class="row-title" id="scrollbarTitle">Hide scrollbar</span>
+          </span>
+          <input type="checkbox" id="hideScrollbar" aria-labelledby="scrollbarTitle">
+        </label>
+        <label class="control-row" for="lightsOut">
+          <span class="row-info">
+            <span class="row-title" id="lightsOutTitle">Lights out</span>
+            <span class="row-desc" id="lightsOutHelp">Dim the page around the video. Shift+D</span>
+          </span>
+          <input type="checkbox" id="lightsOut" aria-labelledby="lightsOutTitle" aria-describedby="lightsOutHelp">
+        </label>
+        <div class="slider-row" id="lightsOutOpacityRow">
+          <label for="lightsOutOpacity" id="lightsOutOpacityTitle">Dimming</label>
+          <input type="range" id="lightsOutOpacity" min="50" max="100" step="5" value="95" aria-labelledby="lightsOutOpacityTitle">
+          <div class="val-badge"><input type="number" id="lightsOutOpacityVal" min="50" max="100" step="5" aria-label="Dimming in percent"><span aria-hidden="true">%</span></div>
+        </div>
+      </details>
+      <details open>
+        <summary>Codec settings</summary>
+        <label class="control-row" for="blockAV1">
+          <span class="row-info">
+            <span class="row-title" id="av1Title">Block AV1</span>
+          </span>
+          <input type="checkbox" id="blockAV1" aria-labelledby="av1Title">
+        </label>
+        <label class="control-row" for="blockVP9">
+          <span class="row-info">
+            <span class="row-title" id="vp9Title">Block VP9</span>
+          </span>
+          <input type="checkbox" id="blockVP9" aria-labelledby="vp9Title">
+        </label>
+        <label class="control-row" for="block60fps">
+          <span class="row-info">
+            <span class="row-title" id="fpsBlockTitle">Block 60 fps</span>
+          </span>
+          <input type="checkbox" id="block60fps" aria-labelledby="fpsBlockTitle">
+        </label>
+        <p class="warning-callout">Blocking both AV1 and VP9 can limit resolution to 1080p.</p>
+      </details>
+      <div class="info-note" id="codecReloadNote" hidden>
+        <span>Reload YouTube to apply codec changes.</span>
+        <button type="button" id="codecReloadBtn" class="note-reload-btn" disabled title="Reload active YouTube tab">Reload</button>
+      </div>
+    </section>
 
+    <section class="section-dropdown" id="audioSection" role="tabpanel" aria-labelledby="tab-audio" hidden>
+      <div class="panel-heading">
+        <h2>Audio</h2>
+        <button type="button" id="audioReset" class="section-reset" aria-haspopup="dialog"
+                aria-label="Reset Audio settings" title="Reset Audio settings">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3.5 10a8.7 8.7 0 1 1 1.7 8"/></svg> Reset
+        </button>
+      </div>
+      <label class="control-row" for="audioNormalizer">
+        <span class="row-info">
+          <span class="row-title" id="audioNormalizerTitle">Volume normalizer</span>
+          <span class="row-desc" id="audioNormalizerHelp">Even out loud and quiet scenes.</span>
+        </span>
+        <input type="checkbox" id="audioNormalizer" aria-labelledby="audioNormalizerTitle" aria-describedby="audioNormalizerHelp">
+      </label>
+      <div class="slider-row">
+        <label for="audioBoost">Volume boost</label>
+        <input type="range" id="audioBoost" min="100" max="300" step="10">
+        <div class="val-badge"><input type="number" id="audioBoostVal" min="100" max="300" step="10" aria-label="Volume boost in percent"><span aria-hidden="true">%</span></div>
+      </div>
+      <div class="slider-row">
+        <label for="bassBoost">Bass boost</label>
+        <input type="range" id="bassBoost" min="0" max="15" step="1" value="0">
+        <div class="val-badge"><input type="number" id="bassBoostVal" min="0" max="15" step="1" aria-label="Bass boost in decibels"><span aria-hidden="true">dB</span></div>
+      </div>
+      <div class="slider-row">
+        <label for="vocalBoost">Vocal clarity</label>
+        <input type="range" id="vocalBoost" min="0" max="12" step="1" value="0">
+        <div class="val-badge"><input type="number" id="vocalBoostVal" min="0" max="12" step="1" aria-label="Vocal clarity in decibels"><span aria-hidden="true">dB</span></div>
+      </div>
+
+      <div class="group">
+        <div class="panel-heading">
+          <h3 id="eqRackTitle">Equalizer <span>(dB)</span></h3>
+          <button type="button" id="eqReset" class="section-reset"
+                  aria-label="Reset equalizer" title="Reset equalizer">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3.5 10a8.7 8.7 0 1 1 1.7 8"/></svg> Reset
+          </button>
+        </div>
+        <div class="audio-preset-pills" role="group" aria-label="Equalizer Presets">
+          <button type="button" class="audio-preset-pill active" data-preset="flat" aria-pressed="true">Flat</button>
+          <button type="button" class="audio-preset-pill" data-preset="bass" aria-pressed="false">Bass</button>
+          <button type="button" class="audio-preset-pill" data-preset="vocal" aria-pressed="false">Vocal</button>
+          <button type="button" class="audio-preset-pill" data-preset="rock" aria-pressed="false">Rock</button>
+          <button type="button" class="audio-preset-pill" data-preset="pop" aria-pressed="false">Pop</button>
+          <button type="button" class="audio-preset-pill" data-preset="electro" aria-pressed="false">EDM</button>
+        </div>
+        <div class="equalizer" role="group" aria-labelledby="eqRackTitle">
+          <div class="eq-band">
+            <input type="number" id="eq60Val" min="-12" max="12" step="1" aria-label="60Hz Sub-Bass gain in decibels">
+            <div class="eq-track">
+              <input type="range" aria-orientation="vertical" id="eq60" min="-12" max="12" step="1" value="0" aria-label="60Hz Sub-Bass gain">
+            </div>
+            <label for="eq60">60 Hz</label>
+          </div>
+          <div class="eq-band">
+            <input type="number" id="eq250Val" min="-12" max="12" step="1" aria-label="250Hz Warmth gain in decibels">
+            <div class="eq-track">
+              <input type="range" aria-orientation="vertical" id="eq250" min="-12" max="12" step="1" value="0" aria-label="250Hz Warmth gain">
+            </div>
+            <label for="eq250">250 Hz</label>
+          </div>
+          <div class="eq-band">
+            <input type="number" id="eq1000Val" min="-12" max="12" step="1" aria-label="1kHz Midrange gain in decibels">
+            <div class="eq-track">
+              <input type="range" aria-orientation="vertical" id="eq1000" min="-12" max="12" step="1" value="0" aria-label="1kHz Midrange gain">
+            </div>
+            <label for="eq1000">1 kHz</label>
+          </div>
+          <div class="eq-band">
+            <input type="number" id="eq4000Val" min="-12" max="12" step="1" aria-label="4kHz Presence gain in decibels">
+            <div class="eq-track">
+              <input type="range" aria-orientation="vertical" id="eq4000" min="-12" max="12" step="1" value="0" aria-label="4kHz Presence gain">
+            </div>
+            <label for="eq4000">4 kHz</label>
+          </div>
+          <div class="eq-band">
+            <input type="number" id="eq12000Val" min="-12" max="12" step="1" aria-label="12kHz Air gain in decibels">
+            <div class="eq-track">
+              <input type="range" aria-orientation="vertical" id="eq12000" min="-12" max="12" step="1" value="0" aria-label="12kHz Air gain">
+            </div>
+            <label for="eq12000">12 kHz</label>
+          </div>
+        </div>
+        <p id="customEqNote" hidden>Custom equalizer</p>
+      </div>
+    </section>
+
+    <section class="section-dropdown" id="toolsSection" role="tabpanel" aria-labelledby="tab-tools" hidden>
+      <div id="toolsHome">
+        <div class="panel-heading">
+          <h2>Tools</h2>
+          <button type="button" id="toolsReset" class="section-reset" aria-haspopup="dialog"
+                  aria-label="Reset Tools settings" title="Reset Tools settings">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3.5 10a8.7 8.7 0 1 1 1.7 8"/></svg> Reset
+          </button>
+        </div>
+        <label class="control-row" for="adblockEnabled">
+          <span class="row-info">
+            <span class="row-title" id="adblockTitle">Ad blocker</span>
+            <span class="row-desc" id="adblockHelp">Blocks ads before playback where possible. Hides and mutes remaining ads.</span>
+          </span>
+          <input type="checkbox" id="adblockEnabled" aria-labelledby="adblockTitle" aria-describedby="adblockHelp">
+        </label>
+        <label class="control-row" for="hideInfoCards">
+          <span class="row-info">
+            <span class="row-title" id="infoCardsTitle">Hide info cards</span>
+            <span class="row-desc" id="infoCardsHelp">Hides player cards and the Description shortcut in the sidebar.</span>
+          </span>
+          <input type="checkbox" id="hideInfoCards" aria-labelledby="infoCardsTitle" aria-describedby="infoCardsHelp">
+        </label>
+        <label class="control-row" for="hideEndCards">
+          <span class="row-info">
+            <span class="row-title" id="endCardsTitle">Hide end screens</span>
+          </span>
+          <input type="checkbox" id="hideEndCards" aria-labelledby="endCardsTitle">
+        </label>
+        <label class="control-row" for="hideShorts">
+          <span class="row-info">
+            <span class="row-title" id="shortsTitle">Hide Shorts</span>
+          </span>
+          <input type="checkbox" id="hideShorts" aria-labelledby="shortsTitle">
+        </label>
+        <label class="control-row" for="hideAiVideos">
+          <span class="row-info">
+            <span class="row-title" id="hideAiTitle">Hide AI-labeled videos</span>
+            <span class="row-desc" id="hideAiVideosHelp">Uses YouTube’s disclosure. Experimental.</span>
+          </span>
+          <input type="checkbox" id="hideAiVideos" aria-labelledby="hideAiTitle" aria-describedby="hideAiVideosHelp">
+        </label>
         <div class="select-row">
-          <label for="autoPauseMode" id="autoPauseTitle">Auto-Pause</label>
+          <label for="autoPauseMode" id="autoPauseTitle">Auto-pause</label>
           <div class="select-container">
             <select id="autoPauseMode" class="modern-select" aria-labelledby="autoPauseTitle">
               <option value="off">Off</option>
@@ -504,149 +437,114 @@
             </select>
           </div>
         </div>
-
-        <div class="control-row">
-          <div class="row-info">
-            <span class="row-title" id="abLoopTitle">A-B Looper</span>
-            <span class="row-desc">Loop a section of any video</span>
-          </div>
-          <label class="switch modern-switch" for="abLoopEnabled">
-            <input type="checkbox" id="abLoopEnabled" aria-labelledby="abLoopTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
+        <label class="control-row" for="statsEnabled">
+          <span class="row-info">
+            <span class="row-title" id="statsTitle">Playback stats</span>
+          </span>
+          <input type="checkbox" id="statsEnabled" aria-labelledby="statsTitle">
+        </label>
+        <label class="control-row" for="abLoopEnabled">
+          <span class="row-info">
+            <span class="row-title" id="abLoopTitle">A–B loop</span>
+            <span class="row-desc" id="abLoopEnabledHelp">Loop a section of the video.</span>
+          </span>
+          <input type="checkbox" id="abLoopEnabled" aria-labelledby="abLoopTitle" aria-describedby="abLoopEnabledHelp">
+        </label>
         <div class="ab-loop-guide" id="abLoopGuide" hidden>
-          <span class="ab-guide-title">Keyboard Shortcuts &amp; Controls</span>
+          <span class="ab-guide-title">Keyboard shortcuts</span>
           <div class="ab-guide-grid">
             <span class="ab-guide-item"><kbd>[</kbd> Set A</span>
             <span class="ab-guide-item"><kbd>]</kbd> Set B</span>
             <span class="ab-guide-item"><kbd>\</kbd> Toggle</span>
             <span class="ab-guide-item"><kbd>Esc</kbd> Clear</span>
           </div>
-          <span class="ab-guide-note">Or use ⏯ / ✕ on top-left player HUD.</span>
+          <span class="ab-guide-note">You can also use the controls at the top left of the player.</span>
         </div>
+        <button type="button" class="link-row" data-services>
+          Online services <span class="service-summary">Checking…</span> <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+        </button>
+        <button type="button" class="quiet" id="reloadTabBtn" disabled>Reload YouTube tab</button>
+      </div>
 
-        <div class="control-row">
-          <span class="row-title" id="statsTitle">Stats HUD</span>
-          <label class="switch modern-switch" for="statsEnabled">
-            <input type="checkbox" id="statsEnabled" aria-labelledby="statsTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
+      <div id="servicesPanel" hidden>
+        <div class="panel-heading">
+          <h2>Online services</h2>
+          <button type="button" id="servicesBack">Back</button>
         </div>
-
-        <div class="sub-header">
-          <span>Interface</span>
-        </div>
-
-        <div class="control-row">
-          <span class="row-title" id="dislikeTitle">Return Dislikes</span>
-          <label class="switch modern-switch" for="returnDislikes">
-            <input type="checkbox" id="returnDislikes" aria-labelledby="dislikeTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="control-row">
-          <span class="row-title" id="shortsTitle">Hide Shorts</span>
-          <label class="switch modern-switch" for="hideShorts">
-            <input type="checkbox" id="hideShorts" aria-labelledby="shortsTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="control-row">
-          <div class="row-info">
-            <span class="row-title" id="hideAiTitle">Hide AI Videos</span>
-            <span class="row-desc">Testing Phase</span>
-          </div>
-          <label class="switch modern-switch" for="hideAiVideos">
-            <input type="checkbox" id="hideAiVideos" aria-labelledby="hideAiTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="control-row">
-          <span class="row-title" id="endCardsTitle">Hide End Screens</span>
-          <label class="switch modern-switch" for="hideEndCards">
-            <input type="checkbox" id="hideEndCards" aria-labelledby="endCardsTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="control-row">
-          <span class="row-title" id="annotationsTitle">Restore Annotations</span>
-          <label class="switch modern-switch" for="restoreAnnotations">
-            <input type="checkbox" id="restoreAnnotations" aria-labelledby="annotationsTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="sub-header">
-          <span>Blocking</span>
-        </div>
-
-        <div class="control-row">
-          <div class="row-info">
-            <span class="row-title" id="adblockTitle">Ad Blocker</span>
-            <span class="row-desc" id="adblockHelp">If an ad or countdown continues, use YouTube’s Skip button when it appears.</span>
-          </div>
-          <label class="switch modern-switch" for="adblockEnabled">
-            <input type="checkbox" id="adblockEnabled" aria-labelledby="adblockTitle" aria-describedby="adblockHelp">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-
-        <div class="control-row">
-          <span class="row-title" id="sponsorBlockTitle">SponsorBlock</span>
-          <label class="switch modern-switch" for="sponsorBlockEnabled">
-            <input type="checkbox" id="sponsorBlockEnabled" aria-labelledby="sponsorBlockTitle">
-            <span class="track"><span class="thumb"></span></span>
-          </label>
-        </div>
-        <div class="select-row">
-          <label for="sponsorBlockMode">Skip Mode</label>
+        <p>Each service needs permission on this Chrome profile. These services may receive IDs for unlisted or private videos.</p>
+        <label class="control-row" for="sponsorBlockEnabled">
+          <span class="row-info">
+            <span class="row-title" id="sponsorBlockTitle">SponsorBlock</span>
+            <span class="row-desc" id="sponsorBlockHelp">Sends the video ID and selected categories to sponsor.ajay.app.</span>
+          </span>
+          <input type="checkbox" id="sponsorBlockEnabled" aria-labelledby="sponsorBlockTitle" aria-describedby="sponsorBlockHelp">
+        </label>
+        <div class="select-row" id="sponsorModeRow">
+          <label for="sponsorBlockMode">Skip mode</label>
           <div class="select-container">
             <select id="sponsorBlockMode" class="modern-select" aria-label="Sponsor skip mode">
               <option value="skip">Auto-skip</option>
-              <option value="fastforward">16x Fast-forward</option>
+              <option value="fastforward">16× fast-forward</option>
             </select>
           </div>
         </div>
+        <label class="control-row" for="returnDislikes">
+          <span class="row-info">
+            <span class="row-title" id="dislikeTitle">Return Dislikes</span>
+            <span class="row-desc" id="dislikeHelp">Sends the video ID to returnyoutubedislikeapi.com.</span>
+          </span>
+          <input type="checkbox" id="returnDislikes" aria-labelledby="dislikeTitle" aria-describedby="dislikeHelp">
+        </label>
+        <label class="control-row" for="restoreAnnotations">
+          <span class="row-info">
+            <span class="row-title" id="annotationsTitle">Restore Annotations</span>
+            <span class="row-desc" id="annotationsHelp">Uses the video ID to request archived notes from storage.googleapis.com.</span>
+          </span>
+          <input type="checkbox" id="restoreAnnotations" aria-labelledby="annotationsTitle" aria-describedby="annotationsHelp">
+        </label>
+        <p class="service-privacy-note">Turning a service off revokes its access. Previously sent data cannot be recalled.</p>
+        <a href="https://raw.githubusercontent.com/ManoharVit/YouTube-CineGlow/refs/heads/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy policy</a>
+      </div>
+    </section>
 
-        <div class="section-footer-row">
-          <button type="button" class="section-reset-btn" id="toolsReset" title="Reset Tools settings to defaults">
-            <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-            <span>Reset Tools</span>
-          </button>
+    <section class="section-dropdown" id="aboutSection" role="tabpanel" aria-labelledby="tab-about" hidden>
+      <div class="panel-heading">
+        <h2>About</h2>
+      </div>
+      <div class="group">
+        <div class="version-row">CineGlow Pro for YouTube <span class="header-version-pill">v3.1.0</span></div>
+      </div>
+      <div class="group credits">
+        <a href="https://github.com/ManoharVit" target="_blank" rel="noopener noreferrer" class="creator-name-link">Giri Manohar Vemula</a>
+        <div class="links">
+          <a href="https://github.com/ManoharVit" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://www.linkedin.com/in/manoharv511/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+          <a href="https://raw.githubusercontent.com/ManoharVit/YouTube-CineGlow/refs/heads/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy policy</a>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- App Footer -->
-  <footer class="app-footer">
-    <div class="footer-attribution">
-      <span class="attribution-label">By</span>
-      <a href="https://github.com/ManoharVit" target="_blank" rel="noopener noreferrer" class="creator-name-link">Giri Manohar Vemula</a>
-      <div class="creator-links">
-        <a href="https://github.com/ManoharVit" target="_blank" rel="noopener noreferrer" class="social-icon-link" title="GitHub" aria-label="GitHub profile">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
-            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
-          </svg>
-        </a>
-        <a href="https://www.linkedin.com/in/manoharv511/" target="_blank" rel="noopener noreferrer" class="social-icon-link" title="LinkedIn" aria-label="LinkedIn profile">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
-            <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.46 10.9v8.37H9.2V10.9H6.46M7.83 6.45a1.65 1.65 0 0 0-1.66 1.66 1.66 1.66 0 0 0 1.66 1.66 1.66 1.66 0 0 0 1.66-1.66c0-.92-.74-1.66-1.66-1.66Z"/>
-          </svg>
-        </a>
-      </div>
+  <dialog id="lookupConsent" aria-labelledby="lookupConsentTitle" aria-describedby="lookupConsentDetails lookupConsentPrivacy">
+    <h2 id="lookupConsentTitle"></h2>
+    <p id="lookupConsentDetails"></p>
+    <p id="lookupConsentPrivacy">This may include unlisted or private video IDs. You can turn this off in Tools under Online services.</p>
+    <div class="lookup-actions">
+      <button type="button" id="lookupCancel" autofocus>Cancel</button>
+      <button type="button" id="lookupAllow">Allow on this profile</button>
     </div>
-    <button type="button" id="reset" class="reset-btn" title="Reset all settings to default values">
-      <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-      <span>Reset All</span>
-    </button>
-  </footer>
+  </dialog>
+
+  <dialog id="resetDialog" aria-labelledby="resetDialogTitle" aria-describedby="resetDialogNote">
+    <form method="dialog">
+      <h2 id="resetDialogTitle"></h2>
+      <p id="resetDialogNote"></p>
+      <div class="lookup-actions">
+        <button type="submit" value="cancel" autofocus>Cancel</button>
+        <button type="submit" value="reset">Reset</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="../shared/defaults.js"></script>
   <script src="popup.js"></script>

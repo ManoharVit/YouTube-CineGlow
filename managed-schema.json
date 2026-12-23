@@ -13,8 +13,8 @@
       "type": "boolean"
     },
     "DisableThirdPartyAPIs": {
-      "title": "Disable Third-Party Telemetry & APIs",
-      "description": "Blocks external network calls to third-party endpoints (Dislikes API and Annotation Archive).",
+      "title": "Disable third-party services",
+      "description": "Blocks SponsorBlock, Return Dislikes and Restore Annotations.",
       "type": "boolean"
     },
     "ForceDefaultQuality": {

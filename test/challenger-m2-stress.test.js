@@ -8,6 +8,7 @@ const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+require('../shared/defaults');
 const { performance } = require('node:perf_hooks');
 
 const {
@@ -21,7 +22,7 @@ const {
   MockManagement,
   setupEnterpriseYouTubeEnvironment
 } = require('./helpers/enterprise-saas-fixtures');
-const { setupMockEnvironment, MockElement, MockVideoElement } = require('./helpers/mock-dom');
+const { setupMockEnvironment, MockElement, MockVideoElement, mockPermissions } = require('./helpers/mock-dom');
 
 const rootDir = path.join(__dirname, '..');
 
@@ -326,9 +327,10 @@ describe('Milestone M2 Empirical Challenger & Adversarial Stress Suite', () => {
       for (const statusCode of statusCodesToTest) {
         const messageListeners = [];
         const mockChrome = {
+          permissions: mockPermissions(),
           storage: {
-            sync: { get: async () => ({ returnDislikes: true }), set: async () => {} },
-            local: { get: async () => ({}), set: async () => {} },
+            sync: { get: async () => ({}), set: async () => {} },
+            local: { get: async () => ({ lookupV1_returnDislikes: true }), set: async () => {} },
             managed: { get: async () => ({ DisableThirdPartyAPIs: false }) },
             onChanged: { addListener: () => {} }
           },
@@ -356,6 +358,7 @@ describe('Milestone M2 Empirical Challenger & Adversarial Stress Suite', () => {
           });
         };
 
+        mockChrome.permissions._origins.add('https://returnyoutubedislikeapi.com/*');
         new Function('chrome', 'fetch', 'console', backgroundCode)(mockChrome, edgeCaseFetch, console);
 
         const dispatch = (msg) => new Promise((resolve) => {
@@ -387,9 +390,10 @@ describe('Milestone M2 Empirical Challenger & Adversarial Stress Suite', () => {
       for (const payload of malformedPayloads) {
         const messageListeners = [];
         const mockChrome = {
+          permissions: mockPermissions(),
           storage: {
-            sync: { get: async () => ({ returnDislikes: true }), set: async () => {} },
-            local: { get: async () => ({}), set: async () => {} },
+            sync: { get: async () => ({}), set: async () => {} },
+            local: { get: async () => ({ lookupV1_returnDislikes: true }), set: async () => {} },
             managed: { get: async () => ({ DisableThirdPartyAPIs: false }) },
             onChanged: { addListener: () => {} }
           },
@@ -410,6 +414,7 @@ describe('Milestone M2 Empirical Challenger & Adversarial Stress Suite', () => {
           });
         };
 
+        mockChrome.permissions._origins.add('https://returnyoutubedislikeapi.com/*');
         new Function('chrome', 'fetch', 'console', backgroundCode)(mockChrome, corruptedFetch, console);
 
         const dispatch = (msg) => new Promise((resolve) => {
@@ -428,9 +433,10 @@ describe('Milestone M2 Empirical Challenger & Adversarial Stress Suite', () => {
       // Network abort / TypeError simulation (e.g., DNS failure, offline connection)
       const messageListeners = [];
       const mockChrome = {
+        permissions: mockPermissions(),
         storage: {
-          sync: { get: async () => ({ returnDislikes: true }), set: async () => {} },
-          local: { get: async () => ({}), set: async () => {} },
+          sync: { get: async () => ({}), set: async () => {} },
+          local: { get: async () => ({ lookupV1_returnDislikes: true }), set: async () => {} },
           managed: { get: async () => ({ DisableThirdPartyAPIs: false }) },
           onChanged: { addListener: () => {} }
         },
@@ -448,6 +454,7 @@ describe('Milestone M2 Empirical Challenger & Adversarial Stress Suite', () => {
         throw new TypeError('Failed to fetch: net::ERR_NAME_NOT_RESOLVED');
       };
 
+      mockChrome.permissions._origins.add('https://returnyoutubedislikeapi.com/*');
       new Function('chrome', 'fetch', 'console', backgroundCode)(mockChrome, failingFetch, console);
 
       const dispatch = (msg) => new Promise((resolve) => {

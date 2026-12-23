@@ -33,6 +33,10 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     globalThis.chrome = originalChrome;
   });
 
+  function dispatchAdState(enabled, target = document) {
+    target.dispatchEvent(new CustomEvent('cineglow:ad-state', { detail: enabled }));
+  }
+
   test('rules/adblock.json conforms to DNR schema and blocks ad tracking endpoints aggressively', () => {
     const raw = fs.readFileSync(path.join(__dirname, '../rules/adblock.json'), 'utf8');
     const rules = JSON.parse(raw);
@@ -88,6 +92,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
 
     const perms = manifest.permissions || [];
     const hostPerms = manifest.host_permissions || [];
+    const optional = manifest.optional_host_permissions || [];
 
     // Verify forbidden high-risk permissions
     assert.strictEqual(perms.includes('<all_urls>'), false, '<all_urls> must not be declared in permissions');
@@ -97,12 +102,12 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     // Verify host permission isolation
     assert.strictEqual(hostPerms.includes('<all_urls>'), false, '<all_urls> must not be in host_permissions');
     assert.ok(
-      hostPerms.includes('https://storage.googleapis.com/*'),
-      'GCS path-style origin must be pinned in host_permissions'
+      optional.includes('https://storage.googleapis.com/*'),
+      'GCS path-style origin must be pinned in optional_host_permissions'
     );
     assert.ok(
-      hostPerms.includes('https://sponsor.ajay.app/*'),
-      'SponsorBlock API origin must be declared in host_permissions'
+      optional.includes('https://sponsor.ajay.app/*'),
+      'SponsorBlock API origin must be declared in optional_host_permissions'
     );
     assert.ok(
       manifest.content_scripts.every(cs => Array.isArray(cs.exclude_matches) && cs.exclude_matches.includes('*://studio.youtube.com/*')),
@@ -150,12 +155,14 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.strictEqual(video.muted, false, 'Normal video must not be muted');
   });
 
-  test('ad audio starts once in the isolated world before idle player setup', () => {
+  test('ad script and glow suppression load together at document_start, before the player manager', () => {
     const { content_scripts } = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
     const ads = content_scripts.filter(s => s.js?.includes('content/youtube-ads.js'));
     const manager = content_scripts.find(s => s.js?.includes('content/player-manager.js'));
     assert.equal(ads.length, 1);
     assert.equal(ads[0].run_at, 'document_start');
+    assert.ok(ads[0].css?.includes('content/youtube-ads.css'));
+    assert.equal(content_scripts.filter(s => s.css?.includes('content/youtube-ads.css')).length, 1);
     assert.equal(ads[0].world ?? 'ISOLATED', 'ISOLATED');
     assert.equal(manager.run_at, 'document_idle');
     assert.deepEqual(ads[0].matches, manager.matches);
@@ -178,7 +185,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     const { player, video, load } = await earlyAd();
     video.dispatchEvent(new Event('loadstart'));
     assert.deepEqual([video.muted, video.playbackRate], [true, 1]);
-    assert.equal(document.documentElement.classList.contains('aura-adblock'), false);
+    assert.equal(document.documentElement.classList.contains('aura-adblock'), true);
     video.muted = false;
     video.dispatchEvent(new Event('loadedmetadata'));
     assert.equal(video.muted, true);
@@ -193,20 +200,49 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     window.CineGlowPlayer.teardownKillSwitch();
   });
 
-  test('wait for policy, then mute an active ad and restore on opt-out before idle', async () => {
+  test('an ad first marked at playing is muted before idle without touching earlier content', async () => {
+    const { player, video } = await earlyAd();
+    player.classList.remove('ad-showing');
+    video.dispatchEvent(new Event('loadedmetadata'));
+    assert.equal(video.muted, false);
+    player.classList.add('ad-interrupting');
+    video.play();
+    assert.deepEqual([video.muted, video.playbackRate], [true, 1]);
+    player.classList.remove('ad-interrupting');
+    window.CineGlowAdBlock.checkAdState();
+    assert.deepEqual([video.muted, video.playbackRate], [false, 1]);
+  });
+
+  test('preroll accelerates on first progress before idle setup and restores on opt-out', async () => {
+    const { video } = await earlyAd();
+    Object.assign(video, { currentSrc: 'blob:early', currentTime: 0.2, duration: 15, paused: false });
+    video.dispatchEvent(new Event('loadedmetadata'));
+    video.dispatchEvent(new Event('timeupdate'));
+    assert.deepEqual([video.muted, video.playbackRate, video.currentTime], [true, 16, 0.2]);
+    for (const fn of chrome.storage.onChanged._listeners) fn({ adblockEnabled: { newValue: false } }, 'sync');
+    assert.deepEqual([video.muted, video.playbackRate, video.currentTime], [false, 1, 0.2]);
+  });
+
+  test('filtering and mute wait for policy and stop on opt-out before idle', async () => {
+    const states = [];
+    const active = () => document.documentElement.classList.contains('aura-adblock');
+    document.addEventListener('cineglow:ad-state', event => states.push(event.detail));
     let resolvePolicy;
     chrome.storage.managed.get = () => new Promise(resolve => { resolvePolicy = resolve; });
     const { video } = await earlyAd();
     video.dispatchEvent(new Event('loadstart'));
     assert.equal(video.muted, false);
+    assert.deepEqual([active(), states], [false, []]);
     resolvePolicy({});
     await new Promise(setImmediate);
     assert.equal(video.muted, true);
+    assert.deepEqual([active(), states], [true, [true]]);
     for (const fn of chrome.storage.onChanged._listeners) {
       fn({ adblockEnabled: { newValue: false } }, 'sync');
     }
     video.dispatchEvent(new Event('loadedmetadata'));
     assert.equal(video.muted, false);
+    assert.deepEqual([active(), states], [false, [true, false]]);
   });
 
   test('early mute ignores content, unrelated videos, SponsorBlock and teardown', async () => {
@@ -239,6 +275,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       video.dispatchEvent(new Event('loadstart'));
       video.dispatchEvent(new Event('loadedmetadata'));
       assert.equal(video.muted, false);
+      assert.equal(document.documentElement.classList.contains('aura-adblock'), false);
     });
   }
 
@@ -294,9 +331,9 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
 
     adBlock.skipVideoAds();
 
-    // Ad should be muted and accelerated to 16x without jumping the main video currentTime
+    // Speeding up the ad must leave the original video time untouched.
     assert.strictEqual(video.muted, true, 'Ad must be muted');
-    assert.strictEqual(video.playbackRate, 16.0, 'Ad must be accelerated to 16x');
+    assert.strictEqual(video.playbackRate, 16);
     assert.strictEqual(video.currentTime, 2.0, 'Ad must not skip main video currentTime');
 
     // Simulate ad finishing
@@ -311,36 +348,58 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.strictEqual(video.playbackRate, 1.25, 'Original playback speed must be restored');
   });
 
-  function prerollTest(name, run) {
+  function limitPlaybackRate(video, maximum, silent = false) {
+    const attempts = [];
+    let rate = video.playbackRate;
+    Object.defineProperty(video, 'playbackRate', {
+      configurable: true,
+      get: () => rate,
+      set(value) {
+        attempts.push(value);
+        if (value <= maximum) rate = value;
+        else if (!silent) throw new DOMException('Unsupported playback rate', 'NotSupportedError');
+      }
+    });
+    return attempts;
+  }
+
+  function prerollTest(name, run, expectedClicks = 0) {
     test(name, async () => {
-      try { await run(await preroll()); }
-      finally { window.dispatchEvent(new Event('cineglow:kill-switch')); }
+      try {
+        const fixture = await preroll();
+        await run(fixture);
+        assert.equal(fixture.calls.clicks, expectedClicks);
+      } finally {
+        window.dispatchEvent(new Event('cineglow:kill-switch'));
+      }
     });
   }
 
-  async function preroll() {
+  async function preroll({ alreadyPlaying = false } = {}) {
     const player = new MockElement('div', { id: 'movie_player', class: 'ad-showing' });
     const video = Object.assign(new MockVideoElement(), {
-      muted: false, paused: false, playbackRate: 1, currentTime: 6, duration: 90, currentSrc: 'blob:first'
+      muted: false, paused: false, playbackRate: 1, duration: 90, currentSrc: 'blob:first',
+      readyState: alreadyPlaying ? 4 : 1, currentTime: alreadyPlaying ? 0 : 6
     });
     const button = new MockElement('button', { class: 'ytp-skip-ad-button' });
+    button.getClientRects = () => [{ width: 30, height: 20 }];
     player.appendChild(video);
-    player.appendChild(button);
     env.elements.set('#movie_player', player);
-    document.elementFromPoint = () => button;
     let now = 0, timeout;
-    const calls = { api: 0, clicks: 0 };
+    const calls = { requests: 0, api: 0, clicks: 0 };
     player.skipAd = () => { calls.api++; };
     button.addEventListener('click', () => calls.clicks++);
-    window.postMessage = data => window.dispatchEvent(Object.assign(new Event('message'), {
-      source: window, origin: window.location.origin, data
-    }));
+    document.addEventListener('cineglow:try-ad-skip', event => {
+      if (event.bubbles) calls.requests++;
+    });
     const read = file => fs.readFileSync(path.join(__dirname, '../content', file), 'utf8');
     new Function(read('main-world.js'))();
-    new Function('performance', 'getComputedStyle', 'setTimeout', 'clearTimeout', read('youtube-ads.js'))(
-      { now: () => now }, () => ({ visibility: 'visible', opacity: '1' }),
+    new Function('performance', 'setTimeout', 'clearTimeout', read('youtube-ads.js'))(
+      { now: () => now },
       (fn, ms) => (timeout = { fn, due: now + ms }), () => { timeout = null; });
     await new Promise(setImmediate);
+    // Most cases configure controls and supported rates before the first playable event.
+    video.readyState = 4;
     const tick = ms => {
       now += ms;
       if (timeout && now >= timeout.due) timeout.fn();
@@ -349,62 +408,495 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     return { video, player, button, calls, tick };
   }
 
-  prerollTest('one native API request per eligible source, no synthetic clicks', ({ video, button, calls, tick }) => {
+  test('immediately boost an eligible preroll detected at zero without waiting for a media event', async () => {
+    try {
+      const { player, video, tick } = await preroll({ alreadyPlaying: true });
+      assert.deepEqual([video.currentTime, video.playbackRate, video.muted], [0, 16, true]);
+      tick(19999);
+      assert.equal(video.playbackRate, 16);
+      tick(1);
+      assert.equal(video.playbackRate, 1);
+      player.classList.remove('ad-showing');
+      window.CineGlowAdBlock.checkAdState();
+      assert.deepEqual([video.currentTime, video.playbackRate, video.muted], [0, 1, false]);
+    } finally {
+      window.dispatchEvent(new Event('cineglow:kill-switch'));
+    }
+  });
+
+  prerollTest('playing at zero accelerates and uses ready Skip immediately without a player API', ({ player, video, button, calls }) => {
+    delete player.skipAd;
+    player.appendChild(button);
+    video.currentTime = 0;
+    video.paused = true;
+    video.dispatchEvent(new Event('timeupdate'));
+    assert.deepEqual([video.playbackRate, calls.clicks], [1, 0]);
+    video.play();
+    assert.deepEqual([video.playbackRate, calls.clicks], [16, 1]);
+    video.dispatchEvent(new Event('timeupdate'));
+  }, 1);
+
+  prerollTest('a late Skip button needs no timeupdate when there is no API', ({ player, button, calls }) => {
+    delete player.skipAd;
     button.disabled = true;
-    tick(5000);
+    player.appendChild(button);
+    const observer = MockMutationObserver.instances.find(o => o.target === player && o.options?.subtree);
+    observer.trigger([{ type: 'childList', target: player }]);
+    assert.equal(calls.requests, 0);
     button.disabled = false;
-    document.elementFromPoint = () => null;
-    tick(5000);
-    assert.deepEqual(calls, { api: 0, clicks: 0 });
-    document.elementFromPoint = () => button;
+    observer.trigger([{ type: 'attributes', attributeName: 'disabled', target: button }]);
+    assert.deepEqual(calls, { requests: 1, api: 0, clicks: 1 });
+    observer.trigger();
+  }, 1);
+
+  prerollTest('DOM changes cannot double-click a button while the player handles Skip', ({ player, button, calls, tick }) => {
+    const observer = MockMutationObserver.instances.find(o => o.target === player && o.options?.subtree);
+    player.appendChild(button);
+    observer.trigger([{ type: 'childList', target: player }]);
+    observer.trigger();
+    assert.deepEqual(calls, { requests: 1, api: 1, clicks: 0 });
+    tick(250);
+    tick(250);
+  }, 1);
+
+  prerollTest('a failing player API cannot click a stale button after a source change', ({ player, video, button, calls, tick }) => {
+    player.appendChild(button);
+    player.skipAd = () => {
+      video.currentSrc = 'blob:other';
+      throw new Error('Source changed');
+    };
+    tick(0);
+    assert.equal(calls.requests, 1);
+  });
+
+  prerollTest('try the player once per source, then click an enabled Skip button only once', ({ player, video, button, calls, tick }) => {
+    player.appendChild(button);
+    tick(0);
+    assert.equal(video.playbackRate, 16);
+    assert.deepEqual(calls, { requests: 1, api: 1, clicks: 0 });
+    button.disabled = true;
+    tick(100);
+    assert.equal(calls.clicks, 0);
+    button.disabled = false;
     for (let i = 0; i < 500; i++) {
       window.CineGlowAdBlock.checkAdState();
       tick(0);
     }
-    assert.deepEqual(calls, { api: 1, clicks: 0 });
+    assert.equal(calls.clicks, 1);
     video.dispatchEvent(new Event('loadedmetadata'));
     tick(0);
-    assert.deepEqual(calls, { api: 2, clicks: 0 });
-    button.click();
-    assert.equal(calls.clicks, 1);
+    assert.deepEqual(calls, { requests: 1, api: 1, clicks: 1 });
+    video.currentSrc = 'blob:second';
+    video.dispatchEvent(new Event('loadedmetadata'));
+    tick(0);
+    assert.deepEqual(calls, { requests: 2, api: 2, clicks: 1 });
+    tick(1000);
+    assert.deepEqual(calls, { requests: 2, api: 2, clicks: 2 });
+    assert.deepEqual([video.muted, video.playbackRate, video.currentTime], [true, 16, 6]);
+  }, 2);
+
+  prerollTest('wait for an enabled Skip button with layout before spending either attempt', ({ player, button, calls, tick }) => {
+    tick(250);
+    player.appendChild(button);
+    const readyRects = button.getClientRects;
+    button.getClientRects = () => [];
+    tick(250);
+    button.getClientRects = readyRects;
+    button.disabled = true;
+    tick(250);
+    assert.deepEqual(calls, { requests: 0, api: 0, clicks: 0 });
+    button.disabled = false;
+    tick(250);
+    assert.deepEqual(calls, { requests: 1, api: 1, clicks: 0 });
+    button.getClientRects = () => [];
+    tick(250);
+    assert.equal(calls.clicks, 0);
+    button.getClientRects = readyRects;
+    tick(250);
+    assert.deepEqual(calls, { requests: 1, api: 1, clicks: 1 });
+  }, 1);
+
+  for (const wrapper of ['ytp-ad-skip-ad-slot', 'ytp-ad-skip-button-container']) {
+    prerollTest('recognize a classless button inside .' + wrapper, ({ player, button, calls, tick }) => {
+      button.removeAttribute('class');
+      // The shared mock supports simple selectors only. Add descendant matching for this fixture.
+      const matches = button.matches.bind(button);
+      button.matches = selector => {
+        if (!selector.includes(',') && selector.endsWith(' button')) {
+          return Boolean(button.parentElement?.closest(selector.slice(0, -7)));
+        }
+        return matches(selector);
+      };
+      const slot = new MockElement('div', { class: wrapper });
+      slot.appendChild(button);
+      player.appendChild(slot);
+      slot.style.display = 'none';
+      tick(250);
+      assert.equal(calls.requests, 0);
+      slot.style.display = '';
+      tick(250);
+      tick(250);
+      assert.deepEqual(calls, { requests: 1, api: 1, clicks: 1 });
+    }, 1);
+  }
+
+  prerollTest('a Skip placeholder inside a countdown cannot trigger a request', ({ player, button, calls, tick }) => {
+    const slot = new MockElement('div', { class: 'ytp-video-interstitial-buttoned-centered-layout' });
+    const countdown = new MockElement('span', { class: 'ytp-timed-pie-countdown' });
+    countdown.getClientRects = () => [{ width: 24, height: 24 }];
+    slot.appendChild(countdown);
+    slot.appendChild(button);
+    player.appendChild(slot);
+    tick(0);
+    tick(250);
+    assert.deepEqual(calls, { requests: 0, api: 0, clicks: 0 });
   });
 
-  prerollTest('missing skipAd keeps Skip usable across two ads and a countdown', ({ player, video, button, calls, tick }) => {
+  prerollTest('a stale countdown cannot block a ready Skip, but a second live countdown still can', ({ player, button, calls, tick }) => {
+    const slot = new MockElement('div', { class: 'ytp-video-interstitial-buttoned-centered-layout' });
+    const stale = new MockElement('span', { class: 'ytp-timed-pie-countdown' });
+    const active = new MockElement('span', { class: 'ytp-timed-pie-countdown' });
+    stale.getClientRects = () => [];
+    active.getClientRects = () => [{ width: 24, height: 24 }];
+    slot.appendChild(stale);
+    slot.appendChild(active);
+    slot.appendChild(button);
+    player.appendChild(slot);
+    tick(0);
+    assert.deepEqual(calls, { requests: 0, api: 0, clicks: 0 });
+    active.style.visibility = 'hidden';
+    tick(250);
+    assert.deepEqual(calls, { requests: 1, api: 1, clicks: 0 });
+    active.style.visibility = '';
+    tick(250);
+    assert.equal(calls.clicks, 0, 'Recheck the countdown before the button fallback');
+    active.setAttribute('hidden', '');
+    for (let i = 0; i < 10; i++) tick(250);
+    assert.deepEqual(calls, { requests: 1, api: 1, clicks: 1 });
+  }, 1);
+
+  function mountCountdown(player, button) {
+    const panel = new MockElement('div', { class: 'ytp-video-interstitial-buttoned-centered-layout' });
+    const pie = new MockElement('span', { class: 'ytp-timed-pie-countdown' });
+    pie.getClientRects = () => [{ width: 24, height: 24 }];
+    panel.appendChild(pie);
+    panel.appendChild(button);
+    player.appendChild(panel);
+    return MockMutationObserver.instances.find(o => o.target === player && o.options?.subtree);
+  }
+
+  prerollTest('enabled countdown Skip works after the ad ends without a player API', ({ player, video, button, calls }) => {
     delete player.skipAd;
-    let requests = 0;
-    window.addEventListener('message', e => {
-      if (e.data?.type === 'CINEGLOW_FORCE_SKIP_AD') requests++;
+    mountCountdown(player, button);
+    video.ended = true;
+    video.dispatchEvent(new Event('ended'));
+    assert.deepEqual(calls, { requests: 0, api: 0, clicks: 1 });
+  }, 1);
+
+  prerollTest('empty media countdown needs no source or timeupdate', ({ player, video, button }) => {
+    mountCountdown(player, button);
+    Object.assign(video, { currentSrc: '', currentTime: 0, paused: true, readyState: 0, duration: NaN });
+    video.dispatchEvent(new Event('emptied'));
+  }, 1);
+
+  prerollTest('a late-enabled countdown Skip is picked up by the ad observer', ({ player, video, button, calls }) => {
+    video.ended = true;
+    button.disabled = true;
+    const observer = mountCountdown(player, button);
+    assert.ok(observer.options.childList);
+    for (const attr of ['disabled', 'aria-disabled', 'aria-hidden', 'hidden']) {
+      assert.ok(observer.options.attributeFilter.includes(attr));
+    }
+    observer.trigger([{ type: 'childList', target: player }]);
+    assert.equal(calls.clicks, 0);
+    button.disabled = false;
+    observer.trigger([{ type: 'attributes', target: button, attributeName: 'disabled' }]);
+  }, 1);
+
+  prerollTest('disabled and inert countdown controls are never clicked', ({ player, video, button }) => {
+    const observer = mountCountdown(player, button);
+    video.ended = true;
+    button.disabled = true;
+    video.dispatchEvent(new Event('ended'));
+    button.disabled = false;
+    button.setAttribute('aria-disabled', 'true');
+    observer.trigger();
+    button.removeAttribute('aria-disabled');
+    button.parentElement.setAttribute('inert', '');
+    observer.trigger();
+  });
+
+  prerollTest('a hidden countdown Skip control remains untouched', ({ player, video, button }) => {
+    const observer = mountCountdown(player, button);
+    video.ended = true;
+    button.setAttribute('hidden', '');
+    video.dispatchEvent(new Event('ended'));
+    button.removeAttribute('hidden');
+    button.setAttribute('aria-hidden', 'true');
+    observer.trigger();
+    button.removeAttribute('aria-hidden');
+    button.getClientRects = () => [];
+    observer.trigger();
+  });
+
+  prerollTest('an ordinary user pause cannot trigger countdown Skip', ({ player, video, button }) => {
+    const observer = mountCountdown(player, button);
+    video.pause();
+    observer.trigger();
+    assert.equal(video.paused, true);
+    assert.equal(video.currentTime, 6);
+  });
+
+  prerollTest('repeated countdown events and mutations spend one attempt per break', ({ player, video, button }) => {
+    const observer = mountCountdown(player, button);
+    video.ended = true;
+    video.dispatchEvent(new Event('ended'));
+    for (let i = 0; i < 10; i++) {
+      observer.trigger();
+      video.dispatchEvent(new Event('pause'));
+    }
+  }, 1);
+
+  prerollTest('replacing the video and countdown button in one break cannot repeat a click', ({ player, video, button, calls }) => {
+    mountCountdown(player, button);
+    video.ended = true;
+    video.dispatchEvent(new Event('ended'));
+    assert.equal(calls.clicks, 1);
+    button.parentElement.remove();
+    video.remove();
+    const replacement = Object.assign(new MockVideoElement(), { ended: true, playbackRate: 1, muted: false });
+    const next = new MockElement('button', { class: 'ytp-skip-ad-button' });
+    next.getClientRects = button.getClientRects;
+    next.addEventListener('click', () => calls.clicks++);
+    player.appendChild(replacement);
+    mountCountdown(player, next);
+    window.CineGlowAdBlock.checkAdState();
+    replacement.dispatchEvent(new Event('ended'));
+  }, 1);
+
+  prerollTest('a new ad break gets a fresh countdown attempt even with a reused control', ({ player, video, button, calls }) => {
+    player.appendChild(button);
+    video.dispatchEvent(new Event('timeupdate'));
+    video.dispatchEvent(new Event('timeupdate'));
+    assert.equal(calls.clicks, 1);
+    button.remove();
+    mountCountdown(player, button);
+    video.ended = true;
+    video.dispatchEvent(new Event('ended'));
+    assert.equal(calls.clicks, 1, 'Do not click the ordinary Skip button again in a countdown');
+    player.classList.remove('ad-showing');
+    window.CineGlowAdBlock.checkAdState();
+    player.classList.add('ad-showing');
+    window.CineGlowAdBlock.checkAdState();
+    assert.equal(calls.clicks, 2, 'Handle an already-mounted countdown at startup');
+    player.classList.remove('ad-showing');
+    window.CineGlowAdBlock.checkAdState();
+    player.classList.add('ad-showing');
+    window.CineGlowAdBlock.checkAdState();
+  }, 3);
+
+  prerollTest('disabling ad blocking cancels countdown listeners and observation', ({ player, video, button }) => {
+    const observer = mountCountdown(player, button);
+    chrome.storage.onChanged._listeners.forEach(fn => fn({ adblockEnabled: { newValue: false } }, 'sync'));
+    assert.equal(observer.target, null);
+    video.ended = true;
+    video.dispatchEvent(new Event('ended'));
+    observer.trigger();
+    assert.equal(video.muted, false);
+  });
+
+  prerollTest('countdown Skip preserves the playhead, manual rate and paused state on exit', ({ player, video, button }) => {
+    mountCountdown(player, button);
+    button.addEventListener('click', () => player.classList.remove('ad-showing'));
+    Object.assign(video, { paused: true, readyState: 0, playbackRate: 1.25, currentTime: 0 });
+    video.dispatchEvent(new Event('pause'));
+    assert.deepEqual([video.currentTime, video.playbackRate, video.paused, video.muted], [0, 1.25, true, false]);
+  }, 1);
+
+  prerollTest('replacing the video in one ad break cannot retry the same Skip', ({ player, video, button, calls, tick }) => {
+    player.appendChild(button);
+    tick(0);
+    tick(100);
+    assert.deepEqual(calls, { requests: 1, api: 1, clicks: 1 });
+    video.remove();
+    window.CineGlowAdBlock.checkAdState();
+    const next = Object.assign(new MockVideoElement(), {
+      currentSrc: video.currentSrc, currentTime: 2, paused: false, playbackRate: 1, muted: false, duration: 30
+    });
+    player.appendChild(next);
+    window.CineGlowAdBlock.checkAdState();
+    next.dispatchEvent(new Event('timeupdate'));
+    assert.equal(next.muted, true);
+    assert.deepEqual(calls, { requests: 1, api: 1, clicks: 1 });
+    player.classList.remove('ad-showing');
+    window.CineGlowAdBlock.checkAdState();
+    player.classList.add('ad-showing');
+    window.CineGlowAdBlock.checkAdState();
+    assert.deepEqual(calls, { requests: 2, api: 2, clicks: 1 });
+    next.dispatchEvent(new Event('timeupdate'));
+  }, 2);
+
+  prerollTest('ignore disabled, hidden, unrelated and inactive Skip controls', ({ player, video, button, calls, tick }) => {
+    const unrelated = new MockElement('button', { 'aria-label': 'Skip ahead' });
+    unrelated.addEventListener('click', () => calls.clicks++);
+    player.appendChild(unrelated);
+    document.body.appendChild(button);
+    tick(0);
+    button.remove();
+    const slot = new MockElement('div');
+    slot.appendChild(button);
+    player.appendChild(slot);
+    for (const attr of ['aria-disabled', 'aria-hidden', 'inert', 'hidden']) {
+      slot.setAttribute(attr, 'true');
+      tick(0);
+      slot.removeAttribute(attr);
+    }
+    for (const key of ['paused', 'ended', 'seeking']) {
+      video[key] = true;
+      tick(0);
+      video[key] = false;
+    }
+    document.hidden = true;
+    tick(0);
+    document.hidden = false;
+    video.setAttribute('data-cineglow-sponsor-ff', 'true');
+    tick(0);
+    video.removeAttribute('data-cineglow-sponsor-ff');
+    player.classList.remove('ad-showing');
+    player.classList.add('ad-interrupting');
+    tick(0);
+    player.classList.remove('ad-interrupting');
+    window.CineGlowAdBlock.checkAdState();
+    tick(0);
+    assert.deepEqual(calls, { requests: 0, api: 0, clicks: 0 });
+  });
+
+  prerollTest('a throwing player API falls back once without moving the playhead', ({ player, video, button, calls, tick }) => {
+    player.skipAd = () => { calls.api++; throw new Error('Skip unavailable'); };
+    player.appendChild(button);
+    tick(0);
+    assert.deepEqual(calls, { requests: 1, api: 1, clicks: 1 });
+    for (let i = 0; i < 10; i++) tick(100);
+    assert.deepEqual(calls, { requests: 1, api: 1, clicks: 1 });
+    assert.equal(video.currentTime, 6);
+  }, 1);
+
+  prerollTest('player Skip ends the ad before any fallback click, seek or forced resume', ({ player, video, button, calls, tick }) => {
+    player.appendChild(button);
+    const skip = player.skipAd;
+    player.skipAd = () => {
+      skip();
+      player.classList.remove('ad-showing');
+      video.pause();
+    };
+    tick(0);
+    tick(500);
+    assert.deepEqual(calls, { requests: 1, api: 1, clicks: 0 });
+    assert.deepEqual([video.currentTime, video.playbackRate, video.muted, video.paused], [6, 1, false, true]);
+    assert.equal(require('node:events').getEventListeners(video, 'timeupdate').length, 0);
+  });
+
+  prerollTest('an unavailable player API clicks the ready button on the same event', ({ player, video, button, calls, tick }) => {
+    delete player.skipAd;
+    player.appendChild(button);
+    button.addEventListener('click', () => {
+      player.classList.remove('ad-showing');
+      window.CineGlowAdBlock.checkAdState();
     });
     tick(0);
-    tick(1000);
-    assert.equal(video.playbackRate, 4);
+    assert.deepEqual(calls, { requests: 1, api: 0, clicks: 1 });
+    tick(250);
+    assert.deepEqual([video.currentTime, video.playbackRate, video.muted], [6, 1, false]);
+    assert.equal(require('node:events').getEventListeners(video, 'timeupdate').length, 0);
+  }, 1);
+
+  prerollTest('the main world rejects inactive, unrelated and stale skip requests', ({ player, video, button, calls }) => {
+    const request = target => target.dispatchEvent(new Event('cineglow:try-ad-skip', { bubbles: true }));
+    request(video);
+    assert.equal(calls.api, 0, 'no ready Skip control');
+    player.appendChild(button);
+    const other = Object.assign(new MockVideoElement(), {
+      muted: true, paused: false, currentSrc: 'blob:other', currentTime: 6, duration: 90
+    });
+    request(other);
+    for (const key of ['paused', 'ended', 'seeking']) {
+      video[key] = true;
+      request(video);
+      video[key] = false;
+    }
+    video.readyState = 1;
+    request(video);
+    video.readyState = 4;
+    video.muted = false;
+    request(video);
+    video.muted = true;
+    video.setAttribute('data-cineglow-sponsor-ff', 'true');
+    request(video);
+    video.removeAttribute('data-cineglow-sponsor-ff');
+    document.hidden = true;
+    request(video);
+    document.hidden = false;
+    player.classList.remove('ad-showing');
+    player.classList.add('ad-interrupting');
+    request(video);
+    player.classList.remove('ad-interrupting');
+    player.classList.add('ad-showing');
+    assert.equal(calls.api, 0);
+    dispatchAdState(false);
+    request(video);
+    dispatchAdState('true');
+    dispatchAdState(true, video);
+    request(video);
+    assert.equal(calls.api, 0);
+    dispatchAdState(true);
+    request(video);
+    assert.equal(calls.api, 1);
+    window.dispatchEvent(new Event('cineglow:kill-switch'));
+    video.muted = true;
+    dispatchAdState(true);
+    request(video);
+    assert.equal(calls.api, 1);
+  });
+
+  prerollTest('the main world ignores a legacy Skip message during an ad', ({ video, calls }) => {
+    window.dispatchEvent(Object.assign(new Event('message'), {
+      source: window, origin: window.location.origin, data: { type: 'CINEGLOW_FORCE_SKIP_AD' }
+    }));
+    assert.deepEqual(calls, { requests: 0, api: 0, clicks: 0 });
+    assert.deepEqual([video.currentTime, video.playbackRate], [6, 1]);
+  });
+
+  prerollTest('two ads and a countdown need no Skip API or button', ({ player, video, tick }) => {
+    delete player.skipAd;
+    tick(0);
+    assert.equal(video.playbackRate, 16);
     tick(20000);
     video.pause();
     Object.assign(video, { currentTime: 0, readyState: 0, duration: NaN });
     video.dispatchEvent(new Event('emptied'));
     tick(7200);
-    assert.deepEqual([requests, video.paused, video.currentTime], [1, true, 0]);
+    assert.deepEqual([video.paused, video.currentTime, video.muted], [true, 0, true]);
 
     Object.assign(video, { currentSrc: 'blob:second', currentTime: 6, readyState: 4, duration: 90, paused: false });
     video.dispatchEvent(new Event('loadedmetadata'));
     for (let i = 0; i < 20; i++) tick(250);
-    assert.deepEqual([requests, calls.clicks, video.playbackRate, video.muted], [2, 0, 1, true]);
-    button.click();
-    assert.equal(calls.clicks, 1);
+    assert.deepEqual([video.playbackRate, video.muted], [1, true]);
     player.classList.remove('ad-showing');
     window.CineGlowAdBlock.checkAdState();
     assert.deepEqual([video.muted, video.playbackRate], [false, 1]);
   });
 
-  prerollTest('preroll waits for Skip and caps 4x at 20 seconds per watch', ({ player, video, tick }) => {
+  prerollTest('request 16x on first progress and cap it at 20 seconds per watch', ({ player, video, tick }) => {
     delete player.skipAd;
+    const attempts = limitPlaybackRate(video, 16);
+    video.currentTime = 0.2;
     tick(0);
-    tick(999);
-    assert.equal(video.playbackRate, 1);
-    tick(1);
-    assert.equal(video.playbackRate, 4);
+    assert.deepEqual(attempts, [16]);
+    assert.equal(video.currentTime, 0.2);
+    assert.equal(video.playbackRate, 16);
+    assert.equal(window.CineGlowAdBlock.isAutomaticAdRate(video), true);
     tick(19999);
-    assert.equal(video.playbackRate, 4);
+    assert.equal(video.playbackRate, 16);
     tick(1);
     assert.equal(video.playbackRate, 1);
     video.currentSrc = 'blob:second';
@@ -414,10 +906,131 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.equal(video.playbackRate, 1);
   });
 
-  for (const rate of [1, 4]) {
-    prerollTest(`native countdown after ${rate}x leaves Skip and content alone`, ({ player, video, tick, calls }) => {
+  prerollTest('playing accelerates before the first timeupdate and restores speed on ad exit', ({ video, player, calls, tick }) => {
+    const attempts = limitPlaybackRate(video, 16);
+    video.currentTime = 0.2;
+    video.dispatchEvent(new Event('playing'));
+    assert.deepEqual(attempts, [16]);
+    assert.equal(calls.api, 0);
+    video.dispatchEvent(new Event('ratechange'));
+    tick(500);
+    assert.deepEqual(attempts, [16]);
+    assert.equal(video.playbackRate, 16);
+    assert.equal(window.CineGlowAdBlock.isAutomaticAdRate(video), true);
+    player.classList.remove('ad-showing');
+    window.CineGlowAdBlock.checkAdState();
+    assert.deepEqual([video.muted, video.playbackRate, video.currentTime], [false, 1, 0.2]);
+  });
+
+  for (const silent of [false, true]) {
+    prerollTest(`16x ${silent ? 'ignored' : 'rejected'} falls back once to 8x and restores on disable`, ({ video, tick }) => {
+      const attempts = limitPlaybackRate(video, 8, silent);
       tick(0);
-      if (rate === 4) tick(1000);
+      tick(250);
+      assert.deepEqual(attempts, [16, 8]);
+      assert.deepEqual([video.playbackRate, video.muted], [8, true]);
+      assert.equal(window.CineGlowAdBlock.isAutomaticAdRate(video), true);
+      chrome.storage.onChanged._listeners.forEach(fn => fn({ adblockEnabled: { newValue: false } }, 'sync'));
+      tick(250);
+      assert.deepEqual([video.playbackRate, video.muted, video.currentTime], [1, false, 6]);
+      assert.equal(window.CineGlowAdBlock.isAutomaticAdRate(video), false);
+    });
+
+    prerollTest(`both rates ${silent ? 'ignored' : 'rejected'} leave the ad muted at 1x without repeated writes`, ({ video, tick }) => {
+      const attempts = limitPlaybackRate(video, 1, silent);
+      video.dispatchEvent(new Event('playing'));
+      for (let i = 0; i < 500; i++) tick(10);
+      assert.deepEqual(attempts, [16, 8]);
+      assert.deepEqual([video.playbackRate, video.muted, video.currentTime], [1, true, 6]);
+      assert.equal(window.CineGlowAdBlock.isAutomaticAdRate(video), false);
+    });
+  }
+
+  function resetToNormal(video) {
+    video.playbackRate = 1;
+    video.dispatchEvent(new Event('ratechange'));
+  }
+
+  prerollTest('a reset to 1x needs both elapsed time and playback progress, then recovers only once', ({ video, tick }) => {
+    const attempts = limitPlaybackRate(video, 16);
+    tick(0);
+    resetToNormal(video);
+    tick(250);
+    assert.equal(video.playbackRate, 1, 'no progress yet');
+    video.currentTime += 0.25;
+    tick(50);
+    assert.equal(video.playbackRate, 8);
+    resetToNormal(video);
+    for (let n = 0; n < 20; n++) {
+      video.currentTime += 0.25;
+      tick(250);
+    }
+    assert.deepEqual(attempts, [16, 1, 8, 1]);
+    assert.equal(video.playbackRate, 1);
+  });
+
+  prerollTest('8x recovery cannot restart the shared 20-second watch budget', ({ video, tick }) => {
+    tick(0);
+    tick(7000);
+    resetToNormal(video);
+    video.currentTime += 0.2;
+    tick(249);
+    assert.equal(video.playbackRate, 1, 'recovery must not be immediate');
+    video.currentTime += 0.05;
+    tick(1);
+    assert.equal(video.playbackRate, 8);
+    tick(12999);
+    assert.equal(video.playbackRate, 8);
+    tick(1);
+    assert.equal(video.playbackRate, 1);
+    video.currentSrc = 'blob:second';
+    video.dispatchEvent(new Event('loadedmetadata'));
+    tick(250);
+    assert.equal(video.playbackRate, 1);
+  });
+
+  for (const reason of ['pause', 'seeking', 'hidden', 'manual', 'loadedmetadata']) {
+    prerollTest('cancel pending 8x recovery on ' + reason, ({ video, tick }) => {
+      tick(0);
+      assert.equal(video.playbackRate, 16);
+      resetToNormal(video);
+      if (reason === 'manual') {
+        video.playbackRate = 1.5;
+        video.dispatchEvent(new Event('ratechange'));
+      } else if (reason === 'hidden') {
+        document.hidden = true;
+        document.dispatchEvent(new Event('visibilitychange'));
+        document.hidden = false;
+        document.dispatchEvent(new Event('visibilitychange'));
+      } else {
+        video.dispatchEvent(new Event(reason));
+      }
+      video.currentTime += 0.5;
+      tick(500);
+      assert.equal(video.playbackRate, reason === 'manual' ? 1.5 : 1);
+    });
+  }
+
+  prerollTest('only a confirmed muted ad can accelerate', ({ player, video, tick }) => {
+    video.muted = false;
+    tick(0);
+    tick(1000);
+    assert.equal(video.playbackRate, 1);
+    video.muted = true;
+    player.classList.remove('ad-showing');
+    player.classList.add('ad-interrupting');
+    tick(0);
+    tick(1000);
+    assert.equal(video.playbackRate, 1);
+    player.classList.add('ad-showing');
+    tick(0);
+    assert.equal(video.playbackRate, 16);
+  });
+
+  for (const rate of [1, 16]) {
+    prerollTest(`countdown after ${rate}x leaves the video paused`, ({ player, video, tick }) => {
+      if (rate === 16) limitPlaybackRate(video, 16);
+      if (rate !== 1) tick(0);
       assert.equal(video.playbackRate, rate);
       video.currentTime = video.duration;
       video.pause();
@@ -426,7 +1039,6 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       video.dispatchEvent(new Event('emptied'));
       tick(7200);
       assert.deepEqual([video.paused, video.currentTime, video.muted], [true, 0, true]);
-      assert.deepEqual(calls, { api: 1, clicks: 0 });
 
       player.classList.remove('ad-showing');
       window.CineGlowAdBlock.checkAdState();
@@ -434,10 +1046,54 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     });
   }
 
-  prerollTest('a second source waits for Skip and uses only the remaining budget', ({ video, tick, calls }) => {
+  for (const rate of [16, 8]) {
+    prerollTest(`repeated metadata keeps a live ${rate}x boost without extending its deadline`, ({ video, tick }) => {
+      const attempts = limitPlaybackRate(video, rate);
+      tick(0);
+      tick(7000);
+      video.dispatchEvent(new Event('loadedmetadata'));
+      video.dispatchEvent(new Event('loadedmetadata'));
+      tick(12999);
+      assert.equal(video.playbackRate, rate);
+      assert.deepEqual(attempts, rate === 16 ? [16] : [16, 8]);
+      tick(1);
+      assert.equal(video.playbackRate, 1);
+    });
+  }
+
+  prerollTest('metadata from a changed source stops the old rate before a new boost', ({ video, tick }) => {
     tick(0);
+    tick(6000);
+    video.currentSrc = 'blob:next-ad';
+    video.dispatchEvent(new Event('loadedmetadata'));
+    assert.equal(video.playbackRate, 1);
+    tick(0);
+    assert.equal(video.playbackRate, 16);
+    tick(14000);
+    assert.equal(video.playbackRate, 1);
+  });
+
+  prerollTest('metadata cannot keep a boost during an ad transition', ({ player, video, tick }) => {
+    tick(0);
+    player.classList.remove('ad-showing');
+    player.classList.add('ad-interrupting');
+    video.dispatchEvent(new Event('loadedmetadata'));
+    assert.equal(video.playbackRate, 1);
+    tick(250);
+    assert.equal(video.playbackRate, 1);
+  });
+
+  prerollTest('metadata preserves a manual rate change even before ratechange arrives', ({ video, tick }) => {
+    tick(0);
+    video.playbackRate = 1.75;
+    video.dispatchEvent(new Event('loadedmetadata'));
     tick(1000);
-    assert.equal(video.playbackRate, 4);
+    assert.equal(video.playbackRate, 1.75);
+  });
+
+  prerollTest('the second source uses only the remaining budget', ({ video, tick }) => {
+    tick(0);
+    assert.equal(video.playbackRate, 16);
     tick(7000);
     video.paused = true;
     video.dispatchEvent(new Event('emptied'));
@@ -446,57 +1102,48 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     video.currentSrc = 'blob:second';
     video.dispatchEvent(new Event('loadedmetadata'));
     tick(0);
-    tick(999);
-    assert.equal(video.playbackRate, 1);
-    tick(1);
-    assert.equal(video.playbackRate, 4);
+    assert.equal(video.playbackRate, 16);
     tick(12999);
-    assert.equal(video.playbackRate, 4);
+    assert.equal(video.playbackRate, 16);
     tick(1);
     assert.deepEqual([video.playbackRate, video.muted], [1, true]);
-    assert.deepEqual(calls, { api: 2, clicks: 0 });
   });
 
-  prerollTest('never boost a repeated source or a third source', ({ video, tick }) => {
-    for (const [src, expected] of [['a', 4], ['a', 1], ['b', 4], ['c', 1]]) {
+  prerollTest('three distinct ads share 20 seconds and a repeated source cannot boost again', ({ video, tick }) => {
+    for (const [src, expected, elapsed] of [['a', 16, 6000], ['a', 1, 2000], ['b', 16, 5000], ['c', 16, 9000]]) {
       video.currentSrc = 'blob:' + src;
       video.dispatchEvent(new Event('loadedmetadata'));
       tick(0);
-      tick(1000);
+      tick(elapsed - 1);
       assert.equal(video.playbackRate, expected);
-      tick(500);
+      tick(1);
+      if (src === 'c') assert.equal(video.playbackRate, 1, 'last ad must stop when the shared budget expires');
       video.dispatchEvent(new Event('emptied'));
     }
   });
 
   prerollTest('navigation starts a full budget even during a boost', ({ video, tick }) => {
     tick(0);
-    tick(1000);
     tick(6000);
     document.dispatchEvent(new Event('yt-navigate-start'));
     window.location.search = '?v=nextVideo';
     window.CineGlowAdBlock.checkAdState();
     tick(0);
-    tick(1000);
     tick(19999);
-    assert.equal(video.playbackRate, 4);
+    assert.equal(video.playbackRate, 16);
     tick(1);
     assert.equal(video.playbackRate, 1);
   });
 
-  prerollTest('early, short, live and SponsorBlock playback stay at 1x', ({ video, tick }) => {
-    video.currentTime = 2;
-    tick(0);
-    tick(1100);
-    assert.equal(video.playbackRate, 1);
-    video.currentTime = 6;
-    video.duration = 8;
-    tick(1000);
-    assert.equal(video.playbackRate, 1);
-    video.duration = Infinity;
-    tick(1000);
-    assert.equal(video.playbackRate, 1);
-    video.duration = 90;
+  prerollTest('invalid time, seeking, finished, live and SponsorBlock media stay at 1x', ({ video, tick }) => {
+    for (const [currentTime, duration, seeking] of [
+      [-1, 90, false], [NaN, 90, false], [2, 90, true], [8, 8, false], [6, Infinity, false], [6, NaN, false]
+    ]) {
+      Object.assign(video, { currentTime, duration, seeking });
+      tick(100);
+      assert.equal(video.playbackRate, 1);
+    }
+    Object.assign(video, { currentTime: 6, duration: 90 });
     video.setAttribute('data-cineglow-sponsor-ff', 'true');
     tick(1000);
     assert.equal(video.playbackRate, 1);
@@ -505,8 +1152,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
   for (const reason of ['pause', 'emptied', 'navigation', 'hidden', 'manual', 'disable', 'end', 'kill']) {
     prerollTest(`preroll stops on ${reason} without losing manual speed`, ({ player, video, tick }) => {
       tick(0);
-      tick(1000);
-      assert.equal(video.playbackRate, 4);
+      assert.equal(video.playbackRate, 16);
       if (reason === 'manual') {
         video.playbackRate = 1.75;
         video.dispatchEvent(new Event('ratechange'));
@@ -704,6 +1350,56 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     });
   }
 
+  test('repeated midroll metadata cannot restart rejected acceleration attempts', async () => {
+    const player = new MockElement('div', { id: 'movie_player' });
+    const video = Object.assign(new MockVideoElement(), {
+      playbackRate: 1, muted: false, currentTime: 1, duration: 30, currentSrc: 'blob:midroll'
+    });
+    player.appendChild(video);
+    env.elements.set('#movie_player', player);
+    new Function(fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8'))();
+    await new Promise(setImmediate);
+    video.play();
+    const attempts = limitPlaybackRate(video, 1);
+    player.classList.add('ad-showing');
+    window.CineGlowAdBlock.checkAdState();
+    for (let i = 0; i < 3; i++) {
+      video.dispatchEvent(new Event('loadedmetadata'));
+      video.play();
+    }
+    assert.deepEqual(attempts, [16, 8]);
+    video.currentSrc = 'blob:next-ad';
+    video.dispatchEvent(new Event('loadedmetadata'));
+    video.play();
+    assert.deepEqual(attempts, [16, 8, 16, 8]);
+    player.classList.remove('ad-showing');
+    window.CineGlowAdBlock.checkAdState();
+    assert.deepEqual([video.playbackRate, video.muted], [1, false]);
+  });
+
+  test('a midroll waits for ad-showing and never reasserts speed over a manual edit', async () => {
+    const player = new MockElement('div', { id: 'movie_player' });
+    const video = Object.assign(new MockVideoElement(), { playbackRate: 1.25, muted: false });
+    player.appendChild(video);
+    env.elements.set('#movie_player', player);
+    new Function(fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8'))();
+    await new Promise(setImmediate);
+    video.play();
+    player.classList.add('ad-interrupting');
+    window.CineGlowAdBlock.checkAdState();
+    assert.deepEqual([video.muted, video.playbackRate], [true, 1.25]);
+    const observer = MockMutationObserver.instances.find(o => o.target === player);
+    player.classList.add('ad-showing');
+    observer.trigger();
+    assert.equal(video.playbackRate, 16);
+    video.playbackRate = 1.5;
+    observer.trigger();
+    assert.equal(video.playbackRate, 1.5);
+    player.classList.remove('ad-showing', 'ad-interrupting');
+    observer.trigger();
+    assert.deepEqual([video.muted, video.playbackRate], [false, 1.5]);
+  });
+
   test('Shorts only changes its own video and preserves manual adjustments', async () => {
     window.location.pathname = '/shorts/abcdefghijk';
     const shorts = new MockElement('div', { id: 'shorts-player' });
@@ -752,9 +1448,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
 
   test('stored opt-out survives startup and removal of a managed restriction', async () => {
     const states = [];
-    window.postMessage = msg => {
-      if (msg.type === 'CINEGLOW_SET_ADBLOCK_STATE') states.push(msg.enabled);
-    };
+    document.addEventListener('cineglow:ad-state', event => states.push(event.detail));
     chrome.storage.sync._data.adblockEnabled = false;
     chrome.storage.managed._data.DisableAdBlock = true;
     new Function(fs.readFileSync(path.join(__dirname, '../content/youtube-ads.js'), 'utf8'))();
@@ -787,6 +1481,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     const video = new MockVideoElement();
     video.muted = false;
     video.playbackRate = 1.0;
+    const attempts = limitPlaybackRate(video, 16);
     player.appendChild(video);
 
     env.elements.set('#movie_player', player);
@@ -804,6 +1499,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     player.classList.add('ad-showing');
     adBlock.skipVideoAds();
     assert.strictEqual(video.muted, true, 'Video must be muted during ad');
+    assert.deepEqual(attempts, [16]);
     assert.strictEqual(video.playbackRate, 16.0, 'Video playbackRate must be 16x during ad');
 
     video.dispatchEvent(new Event('loadedmetadata'));
@@ -842,7 +1538,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     player.classList.add('ad-showing');
     adBlock.skipVideoAds();
     assert.strictEqual(video.muted, true);
-    assert.strictEqual(video.playbackRate, 16.0);
+    assert.strictEqual(video.playbackRate, 16);
 
     // User disables AdBlock mid-ad
     for (const listener of env.chrome.storage.onChanged._listeners) {
@@ -900,11 +1596,10 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.ok(mainWorldCode.includes('adSlots'), 'main-world.js must neutralize adSlots');
   });
 
-  test('main-world keeps the native API without a Skip polling interval', () => {
+  test('main world retains ad filtering without legacy Skip messages or polling', () => {
     const mainWorldCode = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
     assert.ok(mainWorldCode.includes('/youtubei/v1/player/ad_break'), 'main-world.js must intercept ad_break endpoint');
-    assert.ok(mainWorldCode.includes('player.skipAd()'), 'main-world.js must invoke unproxied player.skipAd');
-    assert.ok(mainWorldCode.includes('CINEGLOW_FORCE_SKIP_AD'), 'main-world.js must listen for force skip messages');
+    assert.doesNotMatch(mainWorldCode, /CINEGLOW_FORCE_SKIP_AD/);
     assert.ok(!mainWorldCode.includes('mainWorldAdInterval'));
     assert.ok(!mainWorldCode.includes('.ytp-ad-overlay-container'));
   });
@@ -920,9 +1615,9 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.ok(mainWorldCode.includes("defineAdProperty(window, 'hasAllowedInstreamAd'"), 'must define hasAllowedInstreamAd on window');
   });
 
-  test('main-world.js respects CINEGLOW_SET_ADBLOCK_STATE and restores native APIs on kill switch (CG-FIND-01, CG-FIND-12)', () => {
+  test('main-world.js respects document ad state and restores native APIs on kill switch (CG-FIND-01, CG-FIND-12)', () => {
     const mainWorldCode = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
-    assert.ok(mainWorldCode.includes('CINEGLOW_SET_ADBLOCK_STATE'), 'must listen for CINEGLOW_SET_ADBLOCK_STATE');
+    assert.ok(mainWorldCode.includes('cineglow:ad-state'), 'must listen for cineglow:ad-state');
     assert.ok(mainWorldCode.includes('window.fetch = origFetch'), 'must restore window.fetch on kill');
     assert.ok(mainWorldCode.includes('XMLHttpRequest.prototype.open = origOpen'), 'must restore XHR open on kill');
     assert.ok(mainWorldCode.includes('XMLHttpRequest.prototype.send = origSend'), 'must restore XHR send on kill');
@@ -989,9 +1684,6 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     player.classList.add('ad-showing');
     env.elements.set('#movie_player', player);
     chrome.storage.sync._data.adblockEnabled = false;
-    window.postMessage = data => window.dispatchEvent(Object.assign(new Event('message'), {
-      source: window, origin: window.location.origin, data
-    }));
     const load = file => new Function(fs.readFileSync(path.join(__dirname, '../content', file), 'utf8'))();
     const toggle = value => chrome.storage.onChanged._listeners.forEach(
       fn => fn({ adblockEnabled: { newValue: value } }, 'sync'));
@@ -1009,7 +1701,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       player.classList.add('ad-showing');
       for (let i = 0; i < 2; i++) {
         toggle(true);
-        window.CineGlowAdBlock.checkAdState();
+        assert.notEqual(JSON.parse, parse, 'the main world applies the setting in the same turn');
         assert.equal(video.playbackRate, 16);
         toggle(false);
         assert.deepEqual([video.muted, video.playbackRate], [true, 1.25]);
@@ -1032,13 +1724,10 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     }
     window.XMLHttpRequest = XHR;
     window.fetch = async () => calls.push('fetch');
-    const toggle = enabled => window.dispatchEvent(Object.assign(new Event('message'), {
-      source: window, data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled }
-    }));
     const code = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
     new Function('JSON', 'Function', 'XMLHttpRequest', code)(json, fn, XHR);
     try {
-      toggle(true);
+      dispatchAdState(true);
       const methods = [[json, 'parse'], [window, 'fetch'], [fn.prototype, 'toString'],
         [XHR.prototype, 'open'], [XHR.prototype, 'send'], [XHR.prototype, 'abort']];
       const wrappers = methods.map(([target, key]) => {
@@ -1046,10 +1735,10 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
         target[key] = function (...args) { return previous.apply(this, args); };
         return target[key];
       });
-      toggle(false);
-      toggle(true);
+      dispatchAdState(false);
+      dispatchAdState(true);
       for (const enabled of [true, false]) {
-        if (!enabled) toggle(false);
+        if (!enabled) dispatchAdState(false);
         assert.equal(json.parse('{"answer":42}').answer, 42);
         assert.equal(typeof fn.prototype.toString.call(json.parse), 'string');
         await window.fetch('/watch');
@@ -1065,8 +1754,39 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     }
   });
 
+  const watchResponse = {
+    playabilityStatus: { status: 'OK' },
+    videoDetails: { videoId: 'videoTest123' },
+    streamingData: { formats: [{ itag: 18, url: 'https://example.test/media' }] },
+    playbackTracking: { videostatsPlaybackUrl: { baseUrl: 'https://example.test/play' } },
+    playerConfig: { adConfig: { enabled: true } },
+    adBreakHeartbeatParams: { a: 1 },
+    adPlacements: [1], adSlots: [2], playerAds: [3]
+  };
+
   for (const timing of ['before', 'after']) {
-    test(`preserve watch stream metadata assigned ${timing} ad hooks activate`, () => {
+    test(`clear only watch ad lists assigned ${timing} ad hooks activate`, () => {
+      const json = { parse: JSON.parse };
+      const code = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
+      new Function('JSON', 'Function', code)(json, { prototype: { toString: Function.prototype.toString } });
+      const response = structuredClone(watchResponse);
+      const stream = response.streamingData;
+      const expected = { ...watchResponse, adPlacements: [], adSlots: [], playerAds: [] };
+      try {
+        if (timing === 'before') window.ytInitialPlayerResponse = response;
+        dispatchAdState(true);
+        if (timing === 'after') window.ytInitialPlayerResponse = response;
+        assert.deepEqual(window.ytInitialPlayerResponse, expected);
+        assert.strictEqual(window.ytInitialPlayerResponse.streamingData, stream);
+        const parsed = json.parse(JSON.stringify({ playerResponse: watchResponse, raw_player_response: watchResponse }));
+        assert.deepEqual(parsed.playerResponse, expected);
+        assert.deepEqual(parsed.raw_player_response, expected);
+      } finally {
+        window.dispatchEvent(new Event('cineglow:kill-switch'));
+      }
+    });
+
+    test(`preserve incomplete watch stream metadata assigned ${timing} ad hooks activate`, () => {
       const json = { parse: JSON.parse };
       const code = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
       new Function('JSON', 'Function', code)(json, { prototype: { toString: Function.prototype.toString } });
@@ -1077,9 +1797,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       const payload = JSON.stringify({ playerResponse: response, adPlacements: [4] });
       try {
         if (timing === 'before') window.ytInitialPlayerResponse = structuredClone(response);
-        window.dispatchEvent(Object.assign(new Event('message'), {
-          source: window, data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled: true }
-        }));
+        dispatchAdState(true);
         if (timing === 'after') window.ytInitialPlayerResponse = structuredClone(response);
         assert.deepEqual(window.ytInitialPlayerResponse, response);
         const parsed = json.parse(payload);
@@ -1091,25 +1809,55 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     });
   }
 
+  test('watch filtering protects live, upcoming, unavailable and incomplete responses and respects opt-out', () => {
+    const json = { parse: JSON.parse };
+    const code = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
+    new Function('JSON', 'Function', code)(json, { prototype: { toString: Function.prototype.toString } });
+    try {
+      dispatchAdState(true);
+      for (const overrides of [
+        { videoDetails: { ...watchResponse.videoDetails, isLive: true } },
+        { videoDetails: { ...watchResponse.videoDetails, isLiveContent: true } },
+        { videoDetails: { ...watchResponse.videoDetails, isUpcoming: true } },
+        { videoDetails: {} },
+        { playabilityStatus: { status: 'LOGIN_REQUIRED' } },
+        { streamingData: { formats: [] } }
+      ]) {
+        const response = { ...watchResponse, ...overrides };
+        assert.deepEqual(json.parse(JSON.stringify(response)), response);
+      }
+
+      const adaptive = {
+        ...watchResponse, streamingData: { adaptiveFormats: [{ itag: 137, url: 'https://example.test/video' }] },
+        adSlots: { unexpected: true }
+      };
+      assert.deepEqual(json.parse(JSON.stringify(adaptive)), { ...adaptive, adPlacements: [], playerAds: [] });
+
+      dispatchAdState(false);
+      window.ytInitialPlayerResponse = structuredClone(watchResponse);
+      assert.deepEqual(window.ytInitialPlayerResponse, watchResponse);
+      assert.deepEqual(json.parse(JSON.stringify(watchResponse)), watchResponse);
+    } finally {
+      window.dispatchEvent(new Event('cineglow:kill-switch'));
+    }
+  });
+
   test('FP-1.2: JSON.parse hook checks adBlockEnabled and preserves payloads when adblock is disabled', async () => {
     const mainWorldCode = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
 
-    const listeners = [];
     const testGlobal = {
       window: {
         location: { origin: 'https://www.youtube.com' },
-        addEventListener: (type, fn) => { listeners.push({ type, fn }); },
+        addEventListener: () => {},
         removeEventListener: () => {},
         postMessage: () => {}
       },
-      document: {
+      document: Object.assign(new EventTarget(), {
         getElementById: () => null,
         querySelector: () => null,
         querySelectorAll: () => [],
-        addEventListener: () => {},
-        removeEventListener: () => {},
         readyState: 'complete'
-      },
+      }),
       JSON: {
         parse: JSON.parse
       },
@@ -1133,10 +1881,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       videoDetails: { title: 'Test Video' }
     });
 
-    const msgListener = listeners.find(l => l.fn.name === 'handleAdBlockStateMessage');
-    const setEnabled = enabled => msgListener.fn({
-      source: testGlobal.window, data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled }
-    });
+    const setEnabled = enabled => dispatchAdState(enabled, testGlobal.document);
     const original = JSON.parse;
     assert.equal(testGlobal.JSON.parse, original);
     const initial = original(samplePayload);
@@ -1252,7 +1997,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     const mainWorld = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
     new Function('MutationObserver', mainWorld)(MockMutationObserver);
     try {
-      message({ type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled: true });
+      dispatchAdState(true);
       for (let i = 0; i < 3; i++) document.dispatchEvent(new Event('yt-navigate-finish'));
       const watchingRoot = () => MockMutationObserver.instances.filter(o => o.target === document.body);
       assert.strictEqual(watchingRoot().length, 1);
@@ -1311,6 +2056,43 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.doesNotMatch(mainWorld, /video\.muted\s*=/);
     assert.strictEqual(mainWorld.includes('state === 2'), false, 'main-world must not unpause state === 2 (paused)');
     assert.strictEqual(adsJs.includes('state === 2'), false, 'youtube-ads must not unpause state === 2 (paused)');
+  });
+
+  test('recording inputs preserve startup recovery while a real player pause prevents it', () => {
+    const player = new MockElement('div', { id: 'movie_player' });
+    const video = new MockVideoElement();
+    const hud = new MockElement('div', { id: 'cineglow-hud-host' });
+    const wrapper = new MockElement('div', { class: 'cineglow-record-wrapper' });
+    const camera = new MockElement('button');
+    wrapper.appendChild(camera);
+    player.appendChild(video);
+    player.appendChild(hud);
+    player.appendChild(wrapper);
+    env.elements.set('#movie_player', player);
+    video.currentTime = 0;
+    let playCalls = 0;
+    player.playVideo = () => { playCalls++; };
+
+    new Function(fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8'))();
+    try {
+      // Listeners outside the shadow root see the host as the event target.
+      for (const [target, type, expected] of [
+        [hud, 'pointerdown', 1], [hud, 'keydown', 1], [camera, 'keydown', 1],
+        [video, 'pointerdown', 0], [video, 'keydown', 0]
+      ]) {
+        document.dispatchEvent(new Event('yt-navigate-start'));
+        playCalls = 0;
+        video.paused = false;
+        const event = new Event(type);
+        if (type === 'keydown') event.key = ' ';
+        target.dispatchEvent(event);
+        video.paused = true;
+        video.dispatchEvent(new Event('canplay'));
+        assert.equal(playCalls, expected, `${type} on ${target.id || target.tagName}`);
+      }
+    } finally {
+      window.dispatchEvent(new Event('cineglow:kill-switch'));
+    }
   });
 
   test('Slow-loading video click and Autoplay transitions resume cleanly on canplay without overriding user pause', () => {
@@ -1400,9 +2182,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       globalThis.location = env.window.location;
 
       new Function(fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8'))();
-      env.window.dispatchEvent(Object.assign(new Event('message'), {
-        source: env.window, data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled: true }
-      }));
+      dispatchAdState(true);
       const blockedResp = await env.window.fetch(new URL('https://doubleclick.net/pagead/ads'));
       assert.strictEqual(upstreamCalls, 0, 'Ad URL passed as URL instance must be blocked');
       assert.strictEqual(await blockedResp.text(), '{}');
@@ -1444,11 +2224,11 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     assert.strictEqual(video.hasAttribute('data-cineglow-ad-muted'), false, 'Ad mute marker must still clear');
   });
 
-  test('Batch 2: preserves native skip-button overlay containers and respects adblockEnabled=false & query-param URLs', async () => {
+  test('keep ad controls in the DOM and respect opt-out and query-param URLs', async () => {
     const mainWorldCode = fs.readFileSync(path.join(__dirname, '../content/main-world.js'), 'utf8');
     const cssCode = fs.readFileSync(path.join(__dirname, '../content/content.css'), 'utf8');
 
-    // Never hide or delete native skip button containers (.ytp-ad-player-overlay / .ytp-ad-player-overlay-layout / .ytp-ad-preview-container)
+    // Only the scoped document_start stylesheet should hide ad controls.
     assert.strictEqual(mainWorldCode.includes('.ytp-ad-player-overlay,'), false, 'main-world.js must not delete .ytp-ad-player-overlay');
     assert.strictEqual(mainWorldCode.includes('.ytp-ad-player-overlay-layout'), false, 'main-world.js must not delete .ytp-ad-player-overlay-layout');
     assert.strictEqual(cssCode.includes('.ytp-ad-player-overlay,'), false, 'content.css must not hide .ytp-ad-player-overlay');
@@ -1490,20 +2270,14 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
       globalThis.location = env.window.location;
 
       new Function(mainWorldCode)();
-      env.window.dispatchEvent(Object.assign(new Event('message'), {
-        source: env.window, data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled: true }
-      }));
+      dispatchAdState(true);
 
       // Benign watch/search URL mentioning doubleclick.net in query must NOT be blocked
       await env.window.fetch('https://www.youtube.com/watch?v=abc123&q=doubleclick.net');
       assert.strictEqual(upstreamCalls, 1, 'Watch URL with doubleclick.net in query param must not be blocked');
 
       // Disabling AdBlock makes ad globals writable/transparent and unblocks ad endpoints
-      env.window.dispatchEvent(Object.assign(new Event('message'), {
-        source: env.window,
-        origin: 'https://www.youtube.com',
-        data: { type: 'CINEGLOW_SET_ADBLOCK_STATE', enabled: false }
-      }));
+      dispatchAdState(false);
 
       env.window.adBlocksFound = 3;
       assert.strictEqual(env.window.adBlocksFound, 3, 'adBlocksFound must restore pass-through when adBlockEnabled is false');

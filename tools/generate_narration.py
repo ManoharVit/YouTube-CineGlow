@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 YouTube CineGlow Pro — Studio Audio Narration & Soundtrack Mix Generator
-Generates natural studio voiceover narration across all 6 showcase scenes via
+Generates natural studio voiceover narration across all 7 showcase scenes via
 the Gemini API CLI (`gemini-api tts`, model `gemini-3.8-flash-tts`) and mixes it
 with dynamic ducked background music for the 1080p demo video.
 
@@ -38,38 +38,15 @@ VOICE_GAIN = 1.15
 OUTPUT_SAMPLE_RATE = '48000'
 OUTPUT_CHANNELS = '2'
 
-# Calibrated 96s narration (~30-35 words per 16.0s scene, <= 15.0s spoken)
+# Optional voiceover cues. The store demo uses only the instrumental mix.
 SCENE_SCRIPTS = [
-    (
-        'scene_1',
-        'CineGlow samples colors along the edges of your YouTube video and projects ScreenX lighting around all four sides of the player. It softens dark watch-page contrast in Chrome with no external hardware needed.',
-        450    # Delay: 0.45s into Scene 1 (0.0s - 16.0s)
-    ),
-    (
-        'scene_2',
-        'Open the live-tinted popup to switch ScreenX on or off across four tabs. Pick a preset or dial intensity, spread, smoothness, and active edges in real time.',
-        16400  # Delay: 16.4s into Scene 2 (16.0s - 32.0s)
-    ),
-    (
-        'scene_3',
-        'Built-in Web Audio processing cleans up uneven mixes right in Chrome. Turn on Volume Normalization for smooth leveling that tracks your volume bar, paired with a five-band equalizer and a three hundred percent boost.',
-        32400  # Delay: 32.4s into Scene 3 (32.0s - 48.0s)
-    ),
-    (
-        'scene_4',
-        'Crop black bars and center video in Clean Theater Mode, then dial playback speed up to ten times, record live MKV clips, fill ultrawide displays, and save raw 4K PNG frames from the toolbar.',
-        48400  # Delay: 48.4s into Scene 4 (48.0s - 64.0s)
-    ),
-    (
-        'scene_5',
-        'SponsorBlock skips sponsor segments on the timeline with one-click undo. Bracket keys mark and loop sections from A to B, while the Stats HUD tracks resolution, codecs, bitrate, and dropped frames live.',
-        64400  # Delay: 64.4s into Scene 5 (64.0s - 80.0s)
-    ),
-    (
-        'scene_6',
-        'Built for Chrome Manifest V3 with strict permissions and four hundred ninety-three automated tests. Add CineGlow Pro for YouTube by Giri Manohar Vemula from the Chrome Web Store today.',
-        80400  # Delay: 80.4s into Scene 6 (80.0s - 96.0s)
-    ),
+    ('scene_1', 'With ScreenX, colours from the edge of your video light up all four sides of the player. The glow follows the scene as it changes.', 450),
+    ('scene_2', 'New installations start with Classic glow unless you have a saved ScreenX preference. Open Glow to choose a preset or adjust each edge yourself.', 12400),
+    ('scene_3', 'Use the five-band equalizer to bring out dialogue or add bass. Volume Normalizer can help narrow the difference between loud and quiet scenes.', 26400),
+    ('scene_4', 'Clean Theater Mode hides distractions. Lights Out dims the rest of the page, and Auto-Crop can trim black bars inside the video.', 42400),
+    ('scene_5', 'Open the speed menu for finer playback control. Loop a section with the bracket keys, or check frame rate and resolution in the statistics panel.', 56400),
+    ('scene_6', 'SponsorBlock, Return Dislikes and Restore Annotations share video IDs with external services. Review and approve each service separately in Tools. Chapter hints only add markers.', 70400),
+    ('scene_7', 'Find CineGlow Pro for YouTube in the Chrome Web Store. Pin it in Chrome and open a video to adjust your settings.', 84400),
 ]
 
 

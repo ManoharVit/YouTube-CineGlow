@@ -7,8 +7,8 @@ const { setupMockEnvironment, MockVideoElement } = require('./helpers/mock-dom')
 const source = fs.readFileSync(path.join(__dirname, '../content/content.js'), 'utf8');
 const defaults = new Function(fs.readFileSync(path.join(__dirname, '../shared/defaults.js'), 'utf8') + '\nreturn AURA_DEFAULTS;')();
 
-async function setup(t, { nativeFrames = true, screenXMode = true, initialDark = null } = {}) {
-  const { window, document, chrome } = setupMockEnvironment('https://www.youtube.com/watch?v=12345678901');
+async function setup(t, { nativeFrames = true, screenXMode = true, initialDark = null, route = '/watch?v=12345678901' } = {}) {
+  const { window, document, chrome } = setupMockEnvironment('https://www.youtube.com' + route);
   Object.assign(window, { innerWidth: 1440, innerHeight: 900 });
   const root = document.documentElement;
   root.getAttribute = name => root.attributes.get(name) ?? null;
@@ -83,7 +83,9 @@ async function setup(t, { nativeFrames = true, screenXMode = true, initialDark =
   }
 
   const v = makeVideo();
-  const player = Object.assign(new EventTarget(), { video: v, videoId: '12345678901', isWatchPage: true });
+  const player = Object.assign(new EventTarget(), {
+    video: v, videoId: '12345678901', isWatchPage: window.location.pathname === '/watch'
+  });
   window.CineGlowPlayer = player;
   const request = callback => {
     const id = nextId++;
@@ -258,3 +260,22 @@ test('a same-value native Dark choice is preserved even if navigation precedes o
   assert.equal(h.root.getAttribute('dark'), '');
   assert.equal(h.root.hasAttribute('data-aura-dark-override'), false);
 });
+
+for (const [description, routes] of [
+  ['CWS-T20 watch pages load no external font stylesheet', ['/watch?v=12345678901']],
+  ['CWS-T21 feed and Shorts load no external font stylesheet', ['/', '/feed/subscriptions', '/shorts/12345678901']]
+]) {
+  test(description, async t => {
+    for (const route of routes) {
+      const { document } = await setup(t, { route });
+      assert.equal(document.documentElement.classList.contains('aura-watch-page'), route.startsWith('/watch'), route);
+      for (const root of [document.head, document.body, document.documentElement]) {
+        for (const link of root.querySelectorAll('link')) {
+          assert.doesNotMatch(link.href || link.getAttribute('href') || '', /^https?:/i, route);
+        }
+      }
+    }
+    const css = fs.readFileSync(path.join(__dirname, '../content/content.css'), 'utf8');
+    assert.doesNotMatch(css, /fonts\.(googleapis|gstatic)\.com/i);
+  });
+}

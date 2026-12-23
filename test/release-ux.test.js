@@ -4,13 +4,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { setupMockEnvironment, MockVideoElement } = require('./helpers/mock-dom');
 
+const { CINEGLOW_LOOKUPS } = require('../shared/defaults');
 const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
-function worker(prefs = {}, fetchFn = async () => { throw new Error('Unexpected lookup'); }) {
+function worker(grants = [], fetchFn = async () => { throw new Error('Unexpected lookup'); }, sleepFn = async () => {}) {
   const { chrome } = setupMockEnvironment();
-  chrome.storage.sync._data = prefs;
+  for (const key of grants) {
+    chrome.permissions._origins.add(CINEGLOW_LOOKUPS[key].origin);
+    chrome.storage.local._data[CINEGLOW_LOOKUPS[key].consentKey] = true;
+  }
   const retry = require('../shared/network-backoff').fetchWithBackoff;
-  const send = (url, opts, config) => retry(url, opts, { ...config, fetchFn, sleepFn: async () => {} });
+  const send = (url, opts, config) => retry(url, opts, { ...config, fetchFn, sleepFn });
   new Function('chrome', 'fetchWithBackoff', 'fetch', 'console',
     source('shared/defaults.js') + '\n' + source('background/background.js'))(
     chrome, send, fetchFn, { error() {}, warn() {}, info() {} });
@@ -26,21 +30,21 @@ for (const [type, key] of [
 ]) {
   test(type + ' requires explicit opt-in and stops retries after revocation', async () => {
     let calls = 0;
-    const prefs = { sponsorBlockEnabled: true, restoreAnnotations: true, returnDislikes: true };
-    const { chrome, query } = worker(prefs, async () => {
+    const { consentKey } = CINEGLOW_LOOKUPS[key];
+    const { chrome, query } = worker([key], async () => {
       calls++;
-      prefs[key] = false;
+      chrome.storage.local._data[consentKey] = false;
       return new Response(null, { status: 503 });
     });
     for (const value of [false, undefined, 'true']) {
-      prefs[key] = value;
+      chrome.storage.local._data[consentKey] = value;
       assert.equal((await query(type)).success, false);
     }
     assert.equal(calls, 0);
-    prefs[key] = true;
+    chrome.storage.local._data[consentKey] = true;
     assert.equal((await query(type)).success, false);
     assert.equal(calls, 1);
-    chrome.storage.sync.get = async () => { throw new Error('unavailable'); };
+    chrome.storage.local.get = async () => { throw new Error('unavailable'); };
     assert.equal((await query(type)).success, false);
     assert.equal(calls, 1);
   });
@@ -61,7 +65,7 @@ for (const compressed of [false, true]) {
   test('reject malformed annotation UTF-8 before caching, gzip=' + compressed, async () => {
     for (const bytes of [Buffer.alloc(400000, 0xff), Buffer.from([0xe2, 0x82])]) {
       const body = compressed ? require('node:zlib').gzipSync(bytes) : bytes;
-      const { chrome, query } = worker({ restoreAnnotations: true }, async () => new Response(body));
+      const { chrome, query } = worker(['restoreAnnotations'], async () => new Response(body));
       assert.deepEqual(await query('FETCH_ANNOTATIONS'), {
         success: false, error: 'Invalid annotation UTF-8'
       });
@@ -74,7 +78,7 @@ for (const compressed of [false, true]) {
       const text = 'é'.repeat(500000) + (n > 1000000 ? 'x' : '');
       const bytes = Buffer.from(text);
       const body = compressed ? require('node:zlib').gzipSync(bytes) : bytes;
-      const { chrome, query } = worker({ restoreAnnotations: true }, async () =>
+      const { chrome, query } = worker(['restoreAnnotations'], async () =>
         new Response(new ReadableStream({ start(c) {
           c.enqueue(body.subarray(0, 1));
           c.enqueue(body.subarray(1));
@@ -89,7 +93,8 @@ for (const compressed of [false, true]) {
 }
 
 test('opt-out also blocks cached annotations', async () => {
-  const { chrome, query } = worker({ restoreAnnotations: false });
+  const { chrome, query } = worker(['restoreAnnotations']);
+  await chrome.storage.local.remove('lookupV1_restoreAnnotations');
   chrome.storage.local._data.ar_fixture0001 = '<annotations/>';
   assert.equal((await query('FETCH_ANNOTATIONS')).success, false);
 });
@@ -236,13 +241,28 @@ async function installPreferences(stored, event) {
   return chrome.storage.sync._data;
 }
 
-test('fresh install seeds opt-in features and preserves settings already synced to the profile', async () => {
-  const chosen = { adblockEnabled: true, opacity: 28, preferredSpeed: 1.25 };
-  const state = await installPreferences(chosen, { reason: 'install' });
-  assert.deepEqual(state, {
-    ...chosen, sponsorBlockEnabled: false, hideInTheater: false, hideScrollbar: false,
-    removeBlackBars: false, hideEndCards: false, audioReactive: false, screenXMode: false
-  });
+test('fresh install enables the Professional Editor defaults without replacing synced choices', async () => {
+  const expected = {
+    adblockEnabled: true, hideInTheater: false, hideScrollbar: true,
+    removeBlackBars: true, hideInfoCards: true, hideEndCards: true,
+    audioReactive: true, screenXMode: true
+  };
+  assert.deepEqual(await installPreferences({}, { reason: 'install' }), expected);
+  const chosen = {
+    adblockEnabled: false, hideScrollbar: false, hideEndCards: false,
+    opacity: 28, preferredSpeed: 1.25
+  };
+  assert.deepEqual(await installPreferences(chosen, { reason: 'install' }), { ...expected, ...chosen });
+});
+
+test('upgrades keep explicitly disabled Professional Editor defaults', async () => {
+  const saved = {
+    adblockEnabled: false, removeBlackBars: false, hideInfoCards: false,
+    hideScrollbar: false, hideEndCards: false, screenXMode: false, audioReactive: false
+  };
+  for (const previousVersion of ['3.0.0', '3.0.1']) {
+    assert.deepEqual(await installPreferences(saved, { reason: 'update', previousVersion }), saved);
+  }
 });
 
 test('upgrade restores saved Classic tuning only if no explicit glow mode exists', async () => {
@@ -333,38 +353,247 @@ test('popup checks content response and refuses a reload after changing tabs', a
   chrome.tabs.reload = async id => reloads.push(id);
   const popup = new Function('window', 'document', 'chrome',
     source('popup/popup.js').replace(/\ninit\(\);\s*$/, '') +
-    '\nreturn {syncLiveEdgeColors, reloadCheckedYouTubeTab, syncScreenXLock};')(window, document, chrome);
+    '\nreturn {syncLiveEdgeColors, reloadCheckedYouTubeTab};')(window, document, chrome);
   popup.syncLiveEdgeColors();
-  assert.equal(status.textContent, 'ACTIVE');
+  assert.equal(status.textContent, 'Active');
   assert.equal(await popup.reloadCheckedYouTubeTab(), true);
   assert.deepEqual(reloads, [0]);
   response = { active: false };
   popup.syncLiveEdgeColors();
-  assert.equal(status.textContent, 'ENABLED');
+  assert.equal(status.textContent, 'Ready');
   response = null;
   popup.syncLiveEdgeColors();
-  assert.equal(status.textContent, 'RELOAD REQUIRED');
+  assert.equal(status.textContent, 'Reload needed');
   tab = { id: 0, url: 'https://studio.youtube.com/channel/demo' };
   assert.equal(await popup.reloadCheckedYouTubeTab(), false);
   popup.syncLiveEdgeColors();
-  assert.equal(status.textContent, 'UNSUPPORTED TAB');
+  assert.equal(status.textContent, 'Open YouTube');
   assert.equal(button.disabled, true);
   tab = { id: 0, url: 'https://example.com/?redirect=https://youtube.com' };
   popup.syncLiveEdgeColors();
-  assert.equal(status.textContent, 'UNSUPPORTED TAB');
+  assert.equal(status.textContent, 'Open YouTube');
   assert.equal(queries, 3);
   assert.deepEqual(reloads, [0]);
+});
 
-  const note = put('p', 'screenXLockNote');
-  const classic = put('button', 'useClassicGlow');
+test('ScreenX hides bass controls and Classic restores both saved bass choices and tuning', () => {
+  const { window, document, chrome, elements } = setupMockEnvironment();
+  const put = (tag, id) => {
+    const el = document.createElement(tag);
+    el.setAttribute('id', id);
+    elements.set('#' + id, el);
+    return el;
+  };
+  const bassRow = put('label', 'bassRow');
+  const bass = put('input', 'audioReactive');
+  const classic = put('input', 'useClassicGlow');
   const opacity = put('input', 'opacity');
   opacity.value = '28';
-  popup.syncScreenXLock(true);
-  assert.equal(opacity.disabled, true);
-  assert.equal(classic.hidden, false);
-  assert.match(note.textContent, /fixed glow profile/);
-  popup.syncScreenXLock(false);
-  assert.equal(opacity.disabled, false);
-  assert.equal(classic.hidden, true);
-  assert.equal(opacity.value, '28');
+  const sync = new Function('window', 'document', 'chrome',
+    source('popup/popup.js').replace(/\ninit\(\);\s*$/, '') +
+    '\nreturn syncScreenXLock;')(window, document, chrome);
+  for (const checked of [true, false]) {
+    bass.checked = checked;
+    sync(true);
+    assert.equal(bassRow.hidden, true);
+    assert.equal(bass.disabled, true);
+    assert.equal(opacity.disabled, true);
+    assert.equal(classic.checked, false);
+    sync(false);
+    assert.equal(bassRow.hidden, false);
+    assert.equal(bass.disabled, false);
+    assert.equal(bass.checked, checked);
+    assert.equal(classic.checked, true);
+    assert.equal(opacity.disabled, false);
+    assert.equal(opacity.value, '28');
+  }
+});
+
+const serviceTypes = {
+  sponsorBlockEnabled: 'FETCH_SPONSOR_BLOCK',
+  returnDislikes: 'FETCH_DISLIKES',
+  restoreAnnotations: 'FETCH_ANNOTATIONS'
+};
+const serviceKeys = Object.keys(serviceTypes);
+const allEnabled = Object.fromEntries(serviceKeys.map(key => [key, true]));
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+async function expectNoLookup(event, synced, inheritedHosts) {
+  let requests = 0;
+  const { chrome, query } = worker([], async () => {
+    requests++;
+    return new Response('[]');
+  });
+  Object.assign(chrome.storage.sync._data, synced);
+  if (inheritedHosts) {
+    for (const { origin } of Object.values(CINEGLOW_LOOKUPS)) chrome.permissions._origins.add(origin);
+  }
+  await chrome.runtime.onInstalled._listeners[0](event);
+  if (inheritedHosts) assert.equal(chrome.permissions._origins.size, 0);
+  for (const key of serviceKeys) {
+    assert.notEqual(chrome.storage.local._data[CINEGLOW_LOOKUPS[key].consentKey], true);
+    assert.equal((await query(serviceTypes[key])).success, false);
+  }
+  assert.equal(requests, 0);
+}
+
+test('CWS-T01 fresh installation denies all optional network requests', async () => {
+  await expectNoLookup({ reason: 'install' }, {}, false);
+});
+
+for (const [id, previousVersion] of [['02', '3.0.0'], ['03', '3.0.1']]) {
+  test('CWS-T' + id + ' upgrade from ' + previousVersion + ' cannot inherit consent', async () => {
+    // Simulate Chrome retaining the old required host grants.
+    await expectNoLookup({ reason: 'update', previousVersion }, allEnabled, true);
+  });
+}
+
+test('CWS-T04 a sync update cannot create local approval', async () => {
+  let requests = 0;
+  const { chrome, query } = worker([], async () => { requests++; return new Response('[]'); });
+  const changes = {};
+  for (const key of serviceKeys) {
+    chrome.permissions._origins.add(CINEGLOW_LOOKUPS[key].origin);
+    changes[key] = { newValue: true };
+    changes[CINEGLOW_LOOKUPS[key].consentKey] = { newValue: true };
+  }
+  await chrome.storage.sync.set(Object.fromEntries(Object.keys(changes).map(key => [key, true])));
+  for (const fn of chrome.storage.onChanged._listeners) await fn(changes, 'sync');
+  for (const type of Object.values(serviceTypes)) assert.equal((await query(type)).success, false);
+  assert.equal(requests, 0);
+});
+
+test('CWS-T05 a grant authorizes only its own endpoint', async () => {
+  for (const key of serviceKeys) {
+    const origins = [];
+    const { query } = worker([key], async url => {
+      origins.push(new URL(url).origin);
+      return new Response(key === 'restoreAnnotations' ? '<annotations/>' : '[]');
+    });
+    for (const other of serviceKeys) {
+      assert.equal((await query(serviceTypes[other])).success, key === other, other);
+    }
+    assert.deepEqual(origins, [new URL(CINEGLOW_LOOKUPS[key].origin).origin]);
+  }
+});
+
+test('CWS-T06 upgrades preserve unrelated settings and segment preferences', async () => {
+  const saved = {
+    opacity: 42, screenXMode: true, preferredSpeed: 1.25, audioBoost: 115,
+    sponsorBlockMode: 'fastforward', sponsorBlockCategories: ['sponsor']
+  };
+  for (const previousVersion of ['3.0.0', '3.0.1']) {
+    const updated = await installPreferences(saved, { reason: 'update', previousVersion });
+    assert.deepEqual(updated, saved);
+  }
+});
+
+test('CWS-T08 host access alone cannot authorize a lookup', async () => {
+  let calls = 0;
+  const { chrome, query } = worker([], async () => { calls++; return new Response('[]'); });
+  for (const key of serviceKeys) {
+    chrome.permissions._origins.add(CINEGLOW_LOOKUPS[key].origin);
+    assert.equal((await query(serviceTypes[key])).success, false);
+  }
+  assert.equal(calls, 0);
+});
+
+test('CWS-T09 a local flag cannot substitute for the correct host permission', async () => {
+  let calls = 0;
+  const { chrome, query } = worker([], async () => { calls++; return new Response('[]'); });
+  for (const key of serviceKeys) {
+    chrome.storage.local._data[CINEGLOW_LOOKUPS[key].consentKey] = true;
+    assert.equal((await query(serviceTypes[key])).success, false);
+  }
+  assert.equal(calls, 0);
+});
+
+test('CWS-T10 Chrome revocation clears only the matching profile approval', async () => {
+  const { chrome, query } = worker(serviceKeys);
+  const { origin, consentKey } = CINEGLOW_LOOKUPS.returnDislikes;
+  await chrome.permissions.remove({ origins: [origin] });
+  await tick();
+  assert.equal(chrome.storage.local._data[consentKey], undefined);
+  assert.equal(chrome.storage.local._data.lookupV1_sponsorBlockEnabled, true);
+  chrome.permissions._origins.add(origin);
+  assert.equal((await query('FETCH_DISLIKES')).success, false);
+});
+
+test('CWS-T11 an origin revoked during backoff prevents a second request', async () => {
+  let calls = 0;
+  const { origin } = CINEGLOW_LOOKUPS.sponsorBlockEnabled;
+  const { chrome, query } = worker(['sponsorBlockEnabled'], async () => {
+    calls++;
+    return new Response(null, { status: 503 });
+  }, () => chrome.permissions.remove({ origins: [origin] }));
+  assert.equal((await query('FETCH_SPONSOR_BLOCK')).success, false);
+  assert.equal(calls, 1);
+  assert.equal(chrome.permissions._origins.has(origin), false);
+});
+
+test('CWS-T12 revoke and re-enable does not revive the previous response', async () => {
+  const pending = Promise.withResolvers();
+  let signal;
+  const { chrome, query } = worker(['returnDislikes'], async (_, options) => {
+    signal = options.signal;
+    return pending.promise;
+  });
+  const result = query('FETCH_DISLIKES');
+  await tick();
+  assert.equal(signal.aborted, false);
+  const { origin, consentKey } = CINEGLOW_LOOKUPS.returnDislikes;
+  await chrome.permissions.remove({ origins: [origin] });
+  assert.equal(signal.aborted, true);
+  chrome.permissions._origins.add(origin);
+  await chrome.storage.local.set({ [consentKey]: true });
+  pending.resolve(new Response('{"dislikes": 99}'));
+  const reply = await result;
+  assert.equal(reply.success, false);
+  assert.equal(reply.data, undefined);
+});
+
+test('CWS-T13 annotation revocation clears old XML and blocks a late write', async () => {
+  const pending = Promise.withResolvers();
+  let calls = 0;
+  const { chrome, query } = worker(['restoreAnnotations'], async () => {
+    calls++;
+    return pending.promise;
+  });
+  const local = chrome.storage.local;
+  await local.set({
+    ar_archive1234: '<annotations/>',
+    ar_cache_keys: ['ar_archive1234', 'unrelated'],
+    unrelated: 'preserve'
+  });
+  const result = query('FETCH_ANNOTATIONS');
+  await tick();
+  assert.equal(calls, 1);
+  const key = 'lookupV1_restoreAnnotations';
+  await local.remove(key);
+  for (const fn of chrome.storage.onChanged._listeners) await fn({ [key]: { oldValue: true } }, 'local');
+  pending.resolve(new Response('<annotations/>'));
+  assert.equal((await result).success, false);
+  assert.equal(local._data.ar_archive1234, undefined);
+  assert.equal(local._data.ar_cache_keys, undefined);
+  assert.equal(local._data.ar_fixture0001, undefined);
+  assert.equal(local._data.unrelated, 'preserve');
+  await local.set({ ar_fixture0001: '<annotations/>' });
+  assert.equal((await query('FETCH_ANNOTATIONS')).success, false);
+  assert.equal(calls, 1);
+});
+
+test('CWS-T22 every lookup excludes credentials, referrer and redirects', async () => {
+  const sent = [];
+  const { query } = worker(serviceKeys, async (url, options) => {
+    sent.push({ url, options });
+    return new Response(url.includes('storage.googleapis.com') ? '<annotations/>' : '[]');
+  });
+  for (const type of Object.values(serviceTypes)) assert.equal((await query(type)).success, true);
+  assert.equal(sent.length, 3);
+  for (const { url, options } of sent) {
+    assert.equal(new URL(url).protocol, 'https:');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.referrerPolicy, 'no-referrer');
+    assert.equal(options.redirect, 'error');
+  }
 });

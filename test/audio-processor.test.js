@@ -195,6 +195,58 @@ describe('Web Audio DSP Graph & Normalization Pipeline', () => {
     assert.strictEqual(limiterComp.ratio.value, 20, 'Limiter ratio must be 20:1');
   });
 
+  function captureMixAtConnection() {
+    const mixes = [];
+    window.AudioContext = class extends window.AudioContext {
+      createGain() {
+        const node = super.createGain();
+        // No time elapses before connection. A fade cannot initialize the first sample.
+        node.gain.setTargetAtTime = () => {};
+        return node;
+      }
+
+      createMediaElementSource(video) {
+        const source = super.createMediaElementSource(video);
+        const connect = source.connect.bind(source);
+        source.connect = destination => {
+          if (!source.connections.length) {
+            const [dry, wet, , , pre] = this.gainNodes;
+            mixes.push([dry.gain.value, wet.gain.value, pre.gain.value]);
+          }
+          return connect(destination);
+        };
+        return source;
+      }
+    };
+    return mixes;
+  }
+
+  test('EQ alone starts with only the dry path audible', async () => {
+    globalThis.AURA_DEFAULTS = { eq60: 3, audioNormalizer: false };
+    const mixes = captureMixAtConnection();
+    await loadAudioProcessor();
+
+    window.CineGlowPlayer.video = new MockVideoElement();
+    window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
+    assert.deepEqual(mixes, [[1, 0, 1]]);
+  });
+
+  test('normalizer sets the mix before connecting quiet, muted and reused videos', async () => {
+    globalThis.AURA_DEFAULTS = { audioNormalizer: true };
+    const mixes = captureMixAtConnection();
+    await loadAudioProcessor();
+
+    const quiet = new MockVideoElement();
+    quiet.volume = 0.25;
+    const muted = new MockVideoElement();
+    muted.muted = true;
+    for (const video of [quiet, muted, quiet]) {
+      window.CineGlowPlayer.video = video;
+      window.CineGlowPlayer.dispatchEvent(new CustomEvent('state-change'));
+    }
+    assert.deepEqual(mixes, [[0, 0.25, 4], [0, 0, 1], [0, 0.25, 4]]);
+  });
+
   test('crossfades dry and wet gains when audioNormalizer setting changes', async () => {
     globalThis.AURA_DEFAULTS = { bassBoost: 1 };
     const video = new MockVideoElement();

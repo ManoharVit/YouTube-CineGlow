@@ -33,6 +33,7 @@ describe('Media Recording & Codec Selection Pipeline', () => {
     globalThis.MediaRecorder = class MockMediaRecorder extends EventTarget {
       constructor(stream, options = {}) {
         super();
+        MockMediaRecorder.latest = this;
         this.stream = stream;
         this.mimeType = options.mimeType || 'video/webm';
         this.state = 'inactive';
@@ -40,6 +41,14 @@ describe('Media Recording & Codec Selection Pipeline', () => {
         this.onstop = null;
       }
       start(_timeslice) {
+        this.state = 'recording';
+      }
+      pause() {
+        if (this.state !== 'recording') throw new Error('Cannot pause inactive capture');
+        this.state = 'paused';
+      }
+      resume() {
+        if (this.state !== 'paused') throw new Error('Cannot resume active capture');
         this.state = 'recording';
       }
       stop() {
@@ -317,6 +326,225 @@ describe('Media Recording & Codec Selection Pipeline', () => {
     recorder.hideHUD();
     assert.strictEqual(recorder.getHUDElement(), null);
     assert.strictEqual(recorder.getHUDHost(), null);
+  });
+
+  async function recordingControls(t, format = 'mkv') {
+    t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 4000000 });
+    const player = new MockElement('div', { id: 'movie_player' });
+    const video = new MockVideoElement();
+    video.paused = false;
+    video.currentTime = 42;
+    const audio = { kind: 'audio', stop: t.mock.fn() };
+    video.captureStream = () => ({ getVideoTracks: () => [], getAudioTracks: () => [audio] });
+    const frames = new Set();
+    let frameId = 0;
+    video.requestVideoFrameCallback = () => { frames.add(++frameId); return frameId; };
+    video.cancelVideoFrameCallback = id => frames.delete(id);
+    document.body.appendChild(player);
+    window.CineGlowPlayer = { player, video, isWatchPage: true, addEventListener() {} };
+    chrome.storage.sync._data.recordFormat = format;
+    MediaRecorder.isTypeSupported = () => true;
+    const recorder = loadRecorder();
+    await new Promise(resolve => setImmediate(resolve)); // Wait for storage and toolbar injection.
+    const button = player.querySelector('.cineglow-record-button');
+    assert.equal(recorder.recordedMs(), 0, 'Idle recorder has no elapsed time');
+    return { recorder, button, video, audio, frames, player };
+  }
+
+  async function recordingSession(t, format) {
+    const controls = await recordingControls(t, format);
+    controls.button.click();
+    return { ...controls, session: MediaRecorder.latest };
+  }
+
+  test('only the separate Options button opens recording settings', async t => {
+    const { button, player, recorder } = await recordingControls(t);
+    const gear = player.querySelector('.cineglow-rec-gear-btn');
+    assert.equal(button.contains(gear), false);
+    gear.click();
+    assert.ok(player.querySelector('.cineglow-rec-menu'));
+    assert.equal(recorder.isRecording(), false);
+    button.click();
+    assert.equal(player.querySelector('.cineglow-rec-menu'), null);
+    assert.equal(recorder.isRecording(), true);
+    gear.click();
+    assert.equal(player.querySelector('.cineglow-rec-menu'), null);
+    button.click();
+    assert.equal(recorder.isRecording(), false);
+  });
+
+  test('holding the camera past the former long-press threshold still starts a clip on release', async t => {
+    const { button, player, recorder } = await recordingControls(t);
+    button.dispatchEvent(Object.assign(new Event('pointerdown'), { button: 0 }));
+    t.mock.timers.tick(600);
+    assert.equal(player.querySelector('.cineglow-rec-menu'), null);
+    button.dispatchEvent(new Event('pointerup'));
+    button.click();
+    assert.equal(recorder.isRecording(), true);
+    recorder.toggleRecordingPause();
+    button.click();
+    assert.equal(MediaRecorder.latest.state, 'inactive');
+  });
+
+  test('Options has no hit area over the camera and its label', () => {
+    // The mock DOM does not do CSS hit testing. Guard the overlap at its source.
+    const css = fs.readFileSync(path.join(__dirname, '../content/content.css'), 'utf8');
+    assert.doesNotMatch(css, /\.cineglow-rec-gear-btn::after/);
+    assert.match(css, /\.cineglow-rec-gear-btn\s*\{[^}]*right:\s*calc\(100% \+ 6px\)/);
+    for (const name of ['record-inner', 'record-badge']) {
+      const rule = css.split('.cineglow-' + name + ' {')[1].split('}')[0];
+      assert.match(rule, /pointer-events:\s*none/);
+    }
+  });
+
+  for (const format of ['mkv', 'mp4', 'webm']) {
+    test(`${format}: Pause and Resume control one recording independently of YouTube playback`, async t => {
+      const { recorder, video, audio, frames, session } = await recordingSession(t, format);
+      assert.equal(recorder.getActiveRecordingFormat(), format);
+      assert.deepEqual(session.stream.getAudioTracks(), [audio]);
+      const hud = recorder.getHUDElement();
+      const pause = hud.querySelector('button.cineglow-rec-pause');
+      const stop = hud.querySelector('button.cineglow-rec-stop');
+      const timer = hud.querySelector('.cineglow-rec-hud-text');
+      t.mock.timers.tick(2000);
+      assert.equal(timer.textContent, 'REC 0:02');
+      pause.click();
+      assert.equal(session.state, 'paused');
+      assert.equal(recorder.isPaused(), true);
+      assert.equal(video.paused, false);
+      assert.equal(video.currentTime, 42);
+      video.pause();
+      video.play();
+      video.dispatchEvent(new Event('seeked'));
+      t.mock.timers.tick(5000);
+      assert.equal(frames.size, 0);
+      assert.equal(audio.stop.mock.callCount(), 0);
+      assert.equal(timer.textContent, 'Paused 0:02');
+      assert.equal(recorder.recordedMs(), 2000);
+      assert.equal(hud.querySelector('.cineglow-rec-pause'), pause, 'Keep the focused button mounted');
+      assert.equal(hud.querySelector('.cineglow-rec-stop'), stop);
+      pause.click();
+      assert.equal(session.state, 'recording');
+      assert.equal(frames.size, 1);
+      video.pause();
+      assert.equal(recorder.isPaused(), false, 'YouTube pause must not toggle recording');
+      video.play();
+      t.mock.timers.tick(1000);
+      assert.equal(timer.textContent, 'REC 0:03');
+      assert.equal(MediaRecorder.latest, session);
+      stop.click();
+      assert.equal(session.state, 'inactive');
+      assert.equal(frames.size, 0);
+      assert.ok(audio.stop.mock.callCount() > 0);
+    });
+  }
+
+  test('recording controls isolate keyboard events and ignore a second click on the camera', async t => {
+    const { recorder, button, session } = await recordingSession(t);
+    button.dispatchEvent(Object.assign(new Event('click'), { detail: 2 }));
+    assert.equal(session.state, 'recording');
+    const hud = recorder.getHUDElement();
+    const controls = hud.querySelectorAll('button');
+    assert.equal(controls.length, 2);
+    for (const control of [button, ...controls]) {
+      const repeat = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter', repeat: true });
+      control.dispatchEvent(repeat);
+      assert.equal(repeat.defaultPrevented, true, 'Holding Enter must not immediately toggle the recorder again');
+      for (const key of [' ', 'Enter']) {
+        const event = Object.assign(new Event('keydown', { cancelable: true }), { key });
+        const stop = t.mock.method(event, 'stopPropagation');
+        control.dispatchEvent(event);
+        assert.ok(stop.mock.callCount() > 0, 'Prevent YouTube keyboard shortcuts');
+        assert.equal(event.defaultPrevented, false, 'Preserve native button activation');
+      }
+    }
+    assert.equal(button.querySelector('.cineglow-record-badge').textContent, '0:00');
+    button.click();
+    assert.equal(session.state, 'inactive', 'The camera stops the clip while the timer is shown');
+  });
+
+  test('stop while paused saves one MKV with active duration, blocks overlap and resets on restart', async t => {
+    const { recorder, video, session } = await recordingSession(t);
+    const createUrl = t.mock.method(URL, 'createObjectURL', () => 'blob:clip');
+    // EBML header, empty Info element and padding. The recorder inserts Duration in Info.
+    const bytes = new Uint8Array(32);
+    bytes.set([0x1a, 0x45, 0xdf, 0xa3, 0x80, 0x15, 0x49, 0xa9, 0x66, 0x80]);
+    session.ondataavailable({ data: new Blob([bytes], { type: session.mimeType }) });
+    t.mock.timers.tick(2000);
+    recorder.toggleRecordingPause();
+    t.mock.timers.tick(3000);
+    recorder.toggleRecordingPause();
+    t.mock.timers.tick(1000);
+    recorder.toggleRecordingPause();
+    recorder.startRecording(video);
+    assert.equal(MediaRecorder.latest, session);
+    t.mock.timers.tick(4000);
+    const onstop = session.onstop;
+    session.onstop = null; // Deliver the browser's stop event after the user clicks again.
+    const stop = recorder.getHUDElement().querySelector('.cineglow-rec-stop');
+    stop.click();
+    stop.click();
+    assert.equal(session.state, 'inactive');
+    t.mock.timers.tick(2000);
+    recorder.startRecording(video);
+    assert.equal(MediaRecorder.latest, session);
+    onstop.call(session);
+    recorder.startRecording(video);
+    assert.equal(MediaRecorder.latest, session, 'Keep the old clip until the async export completes');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(createUrl.mock.callCount(), 1);
+    const blob = createUrl.mock.calls[0].arguments[0];
+    const header = new DataView(await blob.arrayBuffer());
+    assert.equal(header.getUint16(10), 0x4489);
+    assert.equal(header.getFloat64(13), 3000);
+    assert.deepEqual(document.body.querySelectorAll('a').map(a => a.download), ['Recording_YouTube_3s.mkv']);
+    recorder.startRecording(video);
+    assert.notEqual(MediaRecorder.latest, session);
+    assert.equal(recorder.recordedMs(), 0);
+    assert.equal(recorder.isPaused(), false);
+    recorder.stopRecording();
+  });
+
+  test('MP4 filename excludes paused time and the delay before the stop event', async t => {
+    const { recorder, session } = await recordingSession(t, 'mp4');
+    t.mock.method(URL, 'createObjectURL', () => 'blob:mp4');
+    session.ondataavailable({ data: new Blob(['clip'], { type: session.mimeType }) });
+    t.mock.timers.tick(1000);
+    recorder.toggleRecordingPause();
+    t.mock.timers.tick(4000);
+    recorder.toggleRecordingPause();
+    t.mock.timers.tick(2000);
+    const onstop = session.onstop;
+    session.onstop = null;
+    recorder.stopRecording();
+    t.mock.timers.tick(5000);
+    onstop.call(session);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(document.body.querySelectorAll('a').map(a => a.download), ['Recording_YouTube_3s.mp4']);
+  });
+
+  test('60-minute auto-save limit counts only recorded time', async t => {
+    const { recorder, session } = await recordingSession(t);
+    recorder.setRecordingStartTime(Date.now() - 3599000);
+    recorder.toggleRecordingPause();
+    t.mock.timers.tick(3000);
+    assert.equal(session.state, 'paused');
+    recorder.toggleRecordingPause();
+    t.mock.timers.tick(1000);
+    assert.equal(session.state, 'inactive');
+  });
+
+  test('emergency teardown releases paused capture and discards unsaved media', async t => {
+    const { recorder, session, audio, frames } = await recordingSession(t);
+    session.ondataavailable({ data: new Blob(['unsaved']) });
+    recorder.toggleRecordingPause();
+    recorder.teardownKillSwitch();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(session.state, 'inactive');
+    assert.equal(recorder.getHUDHost(), null);
+    assert.equal(frames.size, 0);
+    assert.ok(audio.stop.mock.callCount() > 0);
+    assert.equal(document.body.querySelectorAll('a').length, 0);
   });
 
   test('prefers Web Audio tap when video is owned by audio-processor so recording is never silent', () => {

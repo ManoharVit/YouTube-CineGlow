@@ -16,7 +16,11 @@
   let mutationQueued = false;
   let isUpdating = false;
   let pendingRefresh = false;
-  let hasExplicitToggle = false;
+  const { consentKey } = CINEGLOW_LOOKUPS.returnDislikes;
+  let settingsRevision = 0;
+  let consentRevision = 0;
+  let hasConsent = false;
+  let policyDisabled = true;
   let isKilled = false;
 
   function formatCount(num) {
@@ -48,7 +52,7 @@
     return window.CineGlowPlayer?.videoId || null;
   }
 
-  async function fetchVotes(videoId) {
+  async function fetchVotes(videoId, revision) {
     if (isKilled || window.CineGlowKilled || !videoId) return null;
 
     if (votesCache.has(videoId)) {
@@ -78,7 +82,8 @@
         }
       });
 
-      if (!result || typeof result.dislikes !== 'number') return null;
+      if (revision !== consentRevision || !isEnabled || isKilled ||
+          !result || typeof result.dislikes !== 'number') return null;
 
       const voteRecord = {
         id: videoId,
@@ -266,6 +271,7 @@
   }
 
   function attachVoteListeners(dislikeBtn, likeBtn, voteRecord) {
+    const revision = consentRevision;
     if (dislikeBtn) {
       dislikeBtn._currentVoteRecord = voteRecord;
       if (!dislikeBtn._cineglowDislikeBound) {
@@ -274,7 +280,7 @@
           if (!isEnabled || !record) return;
 
           setTimeout(() => {
-            if (isKilled || !isEnabled || (record.id && currentVideoId && record.id !== currentVideoId)) return;
+            if (revision !== consentRevision || isKilled || !isEnabled || (record.id && currentVideoId && record.id !== currentVideoId)) return;
             const isPressed = dislikeBtn.getAttribute('aria-pressed') === 'true';
             const updated = { ...record };
             if (isPressed && updated.userVote !== -1) {
@@ -307,7 +313,7 @@
           if (!isEnabled || !record) return;
 
           setTimeout(() => {
-            if (isKilled || !isEnabled || (record.id && currentVideoId && record.id !== currentVideoId)) return;
+            if (revision !== consentRevision || isKilled || !isEnabled || (record.id && currentVideoId && record.id !== currentVideoId)) return;
             const isPressed = likeBtn.getAttribute('aria-pressed') === 'true';
             const updated = { ...record };
             if (isPressed && updated.userVote !== 1) {
@@ -387,6 +393,7 @@
       return;
     }
     isUpdating = true;
+    const revision = consentRevision;
 
     try {
       const videoId = getVideoId();
@@ -396,7 +403,8 @@
       }
 
       currentVideoId = videoId;
-      const voteData = await fetchVotes(videoId);
+      const voteData = await fetchVotes(videoId, revision);
+      if (revision !== consentRevision || isKilled || !isEnabled) return;
 
       if (voteData && getVideoId() === videoId) {
         renderDislikes(voteData);
@@ -519,24 +527,56 @@
     }
   };
 
+  function syncEnabled() {
+    const next = hasConsent && !policyDisabled;
+    if (next === isEnabled) return;
+    isEnabled = next;
+    if (next) {
+      initialize();
+    } else {
+      consentRevision++;
+      pendingRefresh = false;
+      currentVideoId = null;
+      votesCache.clear();
+      teardown();
+    }
+  }
+
+  async function loadSettings() {
+    const revision = ++settingsRevision;
+    try {
+      const [local, managed] = await Promise.all([
+        chrome.storage.local.get(['auraKillSwitchActive', consentKey]),
+        chrome.storage.managed?.get(['DisableThirdPartyAPIs', 'KillSwitch'])
+      ]);
+      if (isKilled || window.CineGlowKilled || revision !== settingsRevision) return;
+      if (local?.auraKillSwitchActive || managed?.KillSwitch) {
+        teardownKillSwitch();
+        return;
+      }
+      hasConsent = local?.[consentKey] === true;
+      policyDisabled = managed?.DisableThirdPartyAPIs === true;
+      syncEnabled();
+    } catch {
+      if (revision !== settingsRevision || isKilled) return;
+      hasConsent = false;
+      syncEnabled();
+    }
+  }
+
   const handleStorageChange = (changes, area) => {
     if (isKilled || window.CineGlowKilled) return;
-    if (area === 'managed' && changes.KillSwitch?.newValue === true) {
+    if ((area === 'managed' && changes.KillSwitch?.newValue === true) ||
+        (area === 'local' && changes.auraKillSwitchActive?.newValue === true)) {
       teardownKillSwitch();
       return;
     }
-    if (area === 'local' && changes.auraKillSwitchActive?.newValue === true) {
-      teardownKillSwitch();
-      return;
-    }
-    if (area === 'sync' && 'returnDislikes' in changes) {
-      hasExplicitToggle = true;
-      isEnabled = Boolean(changes.returnDislikes.newValue);
-      if (isEnabled) {
-        initialize();
-      } else {
-        teardown();
-      }
+    if ((area === 'local' && consentKey in changes) ||
+        (area === 'managed' && 'DisableThirdPartyAPIs' in changes)) {
+      if (area === 'local' && changes[consentKey].newValue !== true) hasConsent = false;
+      if (area === 'managed' && changes.DisableThirdPartyAPIs.newValue === true) policyDisabled = true;
+      syncEnabled();
+      return loadSettings();
     }
   };
 
@@ -581,19 +621,7 @@
   window.CineGlowPlayer?.addEventListener('state-change', onPlayerStateChange);
 
   if (typeof chrome !== 'undefined' && chrome.storage) {
-    chrome.storage.sync?.get({ returnDislikes: false }, (stored) => {
-      if (chrome.runtime?.lastError || isKilled || hasExplicitToggle) return;
-      isEnabled = Boolean(stored?.returnDislikes);
-      if (isEnabled) {
-        initialize();
-      }
-    });
-    chrome.storage.managed?.get(['KillSwitch'], (managed) => {
-      if (managed?.KillSwitch) teardownKillSwitch();
-    });
-    chrome.storage.local?.get(['auraKillSwitchActive'], (local) => {
-      if (local?.auraKillSwitchActive) teardownKillSwitch();
-    });
     chrome.storage?.onChanged?.addListener(handleStorageChange);
+    loadSettings();
   }
 })();

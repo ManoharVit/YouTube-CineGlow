@@ -6,6 +6,7 @@ const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+require('../shared/defaults');
 const { performance } = require('node:perf_hooks');
 
 const {
@@ -16,7 +17,7 @@ const {
   MockManagement,
   setupEnterpriseYouTubeEnvironment
 } = require('./helpers/enterprise-saas-fixtures');
-const { setupMockEnvironment, MockElement, MockVideoElement } = require('./helpers/mock-dom');
+const { setupMockEnvironment, MockElement, MockVideoElement, mockPermissions } = require('./helpers/mock-dom');
 
 describe('Enterprise Co-existence & InfoSec VAPT Suite', () => {
   const rootDir = path.join(__dirname, '..');
@@ -78,7 +79,8 @@ describe('Enterprise Co-existence & InfoSec VAPT Suite', () => {
   });
 
   test('Phase 2: Host permissions strictly isolate network scope and forbid enterprise SaaS interception', () => {
-    const hostPerms = manifest.host_permissions || [];
+    assert.deepEqual(manifest.host_permissions, ['https://*.youtube.com/*']);
+    const hostPerms = [...manifest.host_permissions, ...manifest.optional_host_permissions];
     const allowedHosts = [
       'https://*.youtube.com/*',
       'https://returnyoutubedislikeapi.com/*',
@@ -495,9 +497,10 @@ describe('Enterprise Co-existence & InfoSec VAPT Suite', () => {
     const backgroundCode = fs.readFileSync(path.join(rootDir, 'background/background.js'), 'utf8');
     const messageListeners = [];
     const mockChrome = {
+      permissions: mockPermissions(),
       storage: {
-        sync: { get: async () => ({ returnDislikes: true }), set: async () => {} },
-        local: { get: async () => ({}), set: async () => {} },
+        sync: { get: async () => ({}), set: async () => {} },
+        local: { get: async () => ({ lookupV1_returnDislikes: true }), set: async () => {} },
         managed: { get: async () => ({ DisableThirdPartyAPIs: false }) },
         onChanged: { addListener: () => {} }
       },
@@ -528,6 +531,7 @@ describe('Enterprise Co-existence & InfoSec VAPT Suite', () => {
     };
 
     const bgFn = new Function('chrome', 'fetch', 'console', backgroundCode);
+    mockChrome.permissions._origins.add('https://returnyoutubedislikeapi.com/*');
     bgFn(mockChrome, zscalerProxyFetch, console);
 
     assert.ok(messageListeners.length > 0, 'Background script must register message listener');
@@ -851,9 +855,10 @@ describe('Enterprise Co-existence & InfoSec VAPT Suite', () => {
     };
 
     const mockChrome = {
+      permissions: mockPermissions(),
       storage: {
         sync: new MockStorageArea({ adblockEnabled: true, preferredQuality: 'hd1080' }),
-        local: new MockStorageArea(),
+        local: new MockStorageArea({ lookupV1_returnDislikes: true, lookupV1_restoreAnnotations: true }),
         managed: new MockStorageArea(managedData),
         onChanged: {
           _listeners: [],
@@ -885,6 +890,8 @@ describe('Enterprise Co-existence & InfoSec VAPT Suite', () => {
 
     // Verify that background handles FETCH_DISLIKES by checking managed policy
     const backgroundCode = fs.readFileSync(path.join(rootDir, 'background/background.js'), 'utf8');
+    mockChrome.permissions._origins.add('https://returnyoutubedislikeapi.com/*');
+    mockChrome.permissions._origins.add('https://storage.googleapis.com/*');
     new Function('chrome', 'fetch', 'console', backgroundCode)(mockChrome, globalThis.fetch, console);
 
     const dispatchMessage = (msg) => new Promise((resolve) => {

@@ -7,6 +7,7 @@
 
   if (typeof window !== 'undefined' && window.CineGlowKilled) return;
 
+  const { consentKey } = CINEGLOW_LOOKUPS.sponsorBlockEnabled;
   const DEFAULT_CATEGORIES = Object.freeze(['sponsor', 'selfpromo', 'interaction']);
   const SPONSOR_NOTICE_CLASS = 'cineglow-sponsor-notice';
   const SPONSOR_MARKERS_CLASS = 'cineglow-sponsor-markers';
@@ -361,10 +362,9 @@
     try {
       if (typeof chrome !== 'undefined' && chrome.storage) {
         const [local, managed, stored] = await Promise.all([
-          chrome.storage.local.get(['auraKillSwitchActive']),
+          chrome.storage.local.get(['auraKillSwitchActive', consentKey]),
           chrome.storage.managed?.get(['DisableThirdPartyAPIs', 'KillSwitch']),
           chrome.storage.sync?.get([
-            'sponsorBlockEnabled',
             'sponsorBlockMode',
             'sponsorBlockCategories',
             'sponsorBlockNotice'
@@ -377,7 +377,7 @@
           return;
         }
         isThirdPartyDisabled = managed?.DisableThirdPartyAPIs === true;
-        settings.sponsorBlockEnabled = stored.sponsorBlockEnabled === true;
+        settings.sponsorBlockEnabled = local?.[consentKey] === true;
         settingsReady = true;
 
         if (stored.sponsorBlockMode) {
@@ -400,45 +400,51 @@
       return;
     }
 
-    if (!settings.sponsorBlockEnabled) {
-      stopChapterWatch();
-      clearNextSegmentTimer();
-      cleanupPlaybackModifications();
-      removeMarkers();
-      dismissNotice();
-    } else {
-      updateForCurrentVideo();
-    }
+    if (settings.sponsorBlockEnabled) updateForCurrentVideo(true);
+    else clearSegments();
+  }
+
+  function clearSegments() {
+    stopChapterWatch();
+    segmentRequest++;
+    abortController?.abort();
+    segments = [];
+    segmentCache.clear();
+    unskippedSegments.clear();
+    skipRetryState.clear();
+    programmaticSeek = null;
+    clearNextSegmentTimer();
+    cleanupPlaybackModifications();
+    removeMarkers();
+    dismissNotice();
   }
 
   const handleStorageChange = (changes, area) => {
     if (isKilled || window.CineGlowKilled) return;
     if (!checkContextOrTeardown()) return;
-    if (!settingsReady && ((area === 'sync' && Object.keys(changes).some(k => k.startsWith('sponsorBlock'))) ||
-        (area === 'managed' && changes.DisableThirdPartyAPIs && !changes.KillSwitch))) {
+    if ((area === 'managed' && changes.KillSwitch?.newValue === true) ||
+        (area === 'local' && changes.auraKillSwitchActive?.newValue === true)) {
+      teardownKillSwitch();
+      return;
+    }
+    const consentChanged = area === 'local' && consentKey in changes;
+    const policyChanged = area === 'managed' && 'DisableThirdPartyAPIs' in changes;
+    if (!settingsReady && (consentChanged || policyChanged ||
+        (area === 'sync' && ('sponsorBlockMode' in changes || 'sponsorBlockCategories' in changes ||
+          'sponsorBlockNotice' in changes)))) {
       loadSettings();
       return;
     }
-    if (area === 'managed') {
-      if (changes.KillSwitch?.newValue === true) {
-        teardownKillSwitch();
-        return;
-      }
-      if ('DisableThirdPartyAPIs' in changes) {
-        isThirdPartyDisabled = changes.DisableThirdPartyAPIs.newValue === true;
-        updateForCurrentVideo();
-      }
-    }
-    if (area === 'local' && changes.auraKillSwitchActive?.newValue === true) {
-      teardownKillSwitch();
+    if (consentChanged || policyChanged) {
+      if (consentChanged) settings.sponsorBlockEnabled = changes[consentKey].newValue === true;
+      if (policyChanged) isThirdPartyDisabled = changes.DisableThirdPartyAPIs.newValue === true;
+      clearSegments();
+      // Local chapter hints still work under an API restriction, never cached API skips.
+      if (settings.sponsorBlockEnabled) updateForCurrentVideo(true);
       return;
     }
     if (area === 'sync') {
       let changed = false;
-      if ('sponsorBlockEnabled' in changes) {
-        settings.sponsorBlockEnabled = changes.sponsorBlockEnabled.newValue === true;
-        changed = true;
-      }
       if ('sponsorBlockMode' in changes) {
         const oldMode = settings.sponsorBlockMode;
         settings.sponsorBlockMode = changes.sponsorBlockMode.newValue;
@@ -457,18 +463,8 @@
       if ('sponsorBlockNotice' in changes) {
         settings.sponsorBlockNotice = Boolean(changes.sponsorBlockNotice.newValue);
       }
-      if (changed) {
-        if (!settings.sponsorBlockEnabled) {
-          stopChapterWatch();
-          segmentRequest++;
-          abortController?.abort();
-          segments = [];
-          programmaticSeek = null;
-          clearNextSegmentTimer();
-          cleanupPlaybackModifications();
-          removeMarkers();
-          dismissNotice();
-        } else if (categoriesChanged || 'sponsorBlockEnabled' in changes) {
+      if (changed && settings.sponsorBlockEnabled) {
+        if (categoriesChanged) {
           updateForCurrentVideo(true);
         } else {
           renderMarkers();
@@ -659,12 +655,14 @@
       try {
         const responseData = await new Promise((resolve) => {
           safeSendMessage({ type: 'FETCH_SPONSOR_BLOCK', videoId, categories: cats }, (resp) => {
-            if (resp?.killed) {
+            if (signal.aborted || isKilled) {
+              resolve(null);
+            } else if (resp?.killed) {
               isKilled = true;
               resolve('KILLED');
             } else if (resp?.success && Array.isArray(resp.segments)) {
               resolve(resp.segments);
-            } else if (resp && (resp.error === 'Blocked by enterprise policy' || resp.status === 403)) {
+            } else if (resp?.error === 'Blocked by enterprise policy') {
               isThirdPartyDisabled = true;
               resolve('BLOCKED');
             } else {

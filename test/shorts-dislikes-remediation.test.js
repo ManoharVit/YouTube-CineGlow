@@ -3,6 +3,7 @@ const { test, describe, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+require('../shared/defaults');
 const { setupMockEnvironment, MockElement } = require('./helpers/mock-dom');
 
 const hideShortsCode = fs.readFileSync(path.join(__dirname, '../content/hide-shorts.js'), 'utf8');
@@ -116,7 +117,7 @@ describe('Remediations FP-8.1, FP-8.2, FP-8.3, FP-8.4', () => {
       hostname: 'www.youtube.com'
     };
 
-    env.chrome.storage.sync._data = { returnDislikes: true };
+    env.chrome.storage.local._data.lookupV1_returnDislikes = true;
 
     // Setup mock chrome runtime message handler for FETCH_DISLIKES
     const votesDb = {
@@ -168,7 +169,7 @@ describe('Remediations FP-8.1, FP-8.2, FP-8.3, FP-8.4', () => {
     assert.strictEqual(countEl.textContent, '2.5K');
   });
 
-  test('hide-endcards hides top-right info card teaser and button when enabled and restores on disable', async () => {
+  test('info cards and end screens toggle independently without overwriting native styles', async () => {
     const player = new MockElement('div', { id: 'movie_player' });
     const teaser = new MockElement('div', { class: 'ytp-cards-teaser' });
     const cardBtn = new MockElement('button', { class: 'ytp-cards-button' });
@@ -177,23 +178,49 @@ describe('Remediations FP-8.1, FP-8.2, FP-8.3, FP-8.4', () => {
     env.document.body.appendChild(player);
     env.elements.set('#movie_player', player);
 
-    env.chrome.storage.sync._data = { hideEndCards: true };
+    // An existing profile may not have the new hideInfoCards key yet.
+    teaser.style.display = 'none';
+    cardBtn.style.display = 'inline-flex';
+    env.chrome.storage.sync._data = { hideEndCards: false };
     new Function(hideEndcardsCode)();
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise(resolve => setImmediate(resolve));
 
-    assert.strictEqual(env.document.documentElement.getAttribute('cineglow-hide-endcards'), 'true');
-    assert.strictEqual(teaser.style.display, 'none');
-    assert.strictEqual(cardBtn.style.display, 'none');
+    const root = env.document.documentElement;
+    const change = (key, value) => {
+      for (const listener of env.chrome.storage.onChanged._listeners) {
+        listener({ [key]: { newValue: value } }, 'sync');
+      }
+    };
+    assert.equal(root.getAttribute('cineglow-hide-info-cards'), 'true');
+    assert.equal(root.hasAttribute('cineglow-hide-endcards'), false);
+    change('hideEndCards', true);
+    assert.equal(root.getAttribute('cineglow-hide-endcards'), 'true');
+    assert.equal(cardBtn.style.display, 'inline-flex');
+    change('hideInfoCards', false);
+    assert.equal(root.hasAttribute('cineglow-hide-info-cards'), false);
+    assert.equal(root.getAttribute('cineglow-hide-endcards'), 'true');
+    change('hideInfoCards', true);
+    change('hideEndCards', false);
+    assert.equal(root.getAttribute('cineglow-hide-info-cards'), 'true');
+    assert.equal(root.hasAttribute('cineglow-hide-endcards'), false);
+    assert.equal(teaser.style.display, 'none');
+    assert.equal(cardBtn.style.display, 'inline-flex');
+    env.window.CineGlowEndCardsTeardown();
+  });
 
+  test('emergency shutdown removes both card filters and ignores later changes', async () => {
+    env.chrome.storage.sync._data = { hideInfoCards: true, hideEndCards: true };
+    new Function(hideEndcardsCode)();
+    await new Promise(resolve => setImmediate(resolve));
+    const root = env.document.documentElement;
+    assert.equal(root.getAttribute('cineglow-hide-info-cards'), 'true');
+    assert.equal(root.getAttribute('cineglow-hide-endcards'), 'true');
+    env.window.dispatchEvent(new Event('cineglow:kill-switch'));
     for (const listener of env.chrome.storage.onChanged._listeners) {
-      listener({ hideEndCards: { newValue: false } }, 'sync');
+      listener({ hideInfoCards: { newValue: true } }, 'sync');
     }
-
-    assert.strictEqual(env.document.documentElement.getAttribute('cineglow-hide-endcards'), null);
-    assert.strictEqual(teaser.style.display, '');
-    assert.strictEqual(cardBtn.style.display, '');
-
-    globalThis.window.CineGlowEndCardsTeardown?.();
+    assert.equal(root.hasAttribute('cineglow-hide-info-cards'), false);
+    assert.equal(root.hasAttribute('cineglow-hide-endcards'), false);
   });
 
   test('hide-shorts DOM fallback hides Home shelf without [is-shorts] and Shorts sidebar entry, restores on disable, and spares @shorts handles', async () => {

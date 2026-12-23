@@ -1,6 +1,6 @@
 # Chrome Web Store Package Summary — CineGlow Pro for YouTube v3.1.0
 
-- Release candidate `3.1.0` (Manifest V3)
+- Release `3.1.0` (Manifest V3). The archive includes the store repairs.
 - [YouTube-CineGlow-v3.1.0.zip](../releases/YouTube-CineGlow-v3.1.0.zip)
 - [SHA-256 checksum](../releases/YouTube-CineGlow-v3.1.0.zip.sha256)
 
@@ -14,7 +14,7 @@
 | **Extension Name** | `CineGlow Pro for YouTube` | Max 45 chars (Current: 24 chars) |
 | **Short Name** | `CineGlow Pro` | Max 12 chars (Current: 12 chars) |
 | **Version** | `3.1.0` | Matches `manifest.json` & `package.json` |
-| **Category** | `Photos` / `Accessibility` | Single primary category |
+| **Category** | `Functionality & UI` | Single primary category |
 | **Primary Language** | `English` | |
 
 ### Short Description / Summary (125 characters, limit 132)
@@ -29,7 +29,7 @@ Soft ambient lighting, balanced audio with EQ and volume boost, cleaner cinema l
 
 ### Single Purpose Declaration
 ```text
-Customise YouTube viewing with ambient lighting and related playback, audio, display, and player controls.
+CineGlow customizes YouTube viewing through ambient lighting and related audio, playback, display and player controls.
 ```
 
 ---
@@ -37,44 +37,52 @@ Customise YouTube viewing with ambient lighting and related playback, audio, dis
 ## 2. Release notes for v3.1.0
 
 - ScreenX draws only when it needs to update the glow.
-- New installs start with Classic glow. Playback changes and extra layout options are opt-in.
+- New installs start with ScreenX, Ad blocker and Auto-crop on.
 - The popup shows whether CineGlow is active on the current tab.
 - Video quality changes apply to the current player. CineGlow restores the previous theme when you leave a watch page.
 
 ---
 
-## 3. Permissions Justifications (CWS Submission Form)
+- Online services request their own host permission and local approval in each Chrome profile. Old synced flags cannot grant access.
+- Player overlays use system fonts.
 
-| Permission / Host | Type | Justification to Enter in Developer Dashboard |
+## 3. Permission justifications
+
+| Permission | Reason |
+|---|---|
+| `storage` | Save synced preferences, local service approvals, the annotation cache and local interface state. Read managed browser policies. |
+| `declarativeNetRequest` | Apply bundled ad and tracker rules to requests initiated on supported YouTube pages when Ad Blocker is on. |
+| `scripting` | Register player codec and frame-rate controls when selected by the user. |
+| `alarms` | Check managed browser policies and the emergency disable setting every five minutes. |
+| `https://*.youtube.com/*` | Provide lighting, audio, playback and layout controls on supported YouTube pages. |
+| `https://sponsor.ajay.app/*` (optional) | Retrieve community segment times using the video ID and selected categories. |
+| `https://returnyoutubedislikeapi.com/*` (optional) | Retrieve community dislike statistics using the video ID. |
+| `https://storage.googleapis.com/*` (optional) | Retrieve archived XML from the configured Google Cloud Storage bucket using the video ID. |
+
+Content scripts match HTTP and HTTPS YouTube pages, including feeds and Shorts. Studio, accounts and consent subdomains are excluded. The annotation request uses a fixed bucket and validated path on a shared origin. CineGlow captures media from the player without tabCapture.
+
+## Privacy review
+
+Compare Web history with the video-ID lookups and Website content with the local processing of page, audio and video content. Confirm the current dashboard categories and certifications before submission. The extension runs bundled code. Optional services return data. Review the [privacy policy](../PRIVACY.md) alongside the form.
+
+CineGlow does not sell user data, use it for unrelated purposes or assess creditworthiness. Before any repository visibility change, move the policy to a public URL, update all links and verify access while signed out.
+
+## 4. Store assets
+
+| Order | Feature | Screenshot (1280 × 800) |
 |---|---|---|
-| `storage` | Permission | Required to save user display settings, audio equalizer presets, and audio/playback preferences via `chrome.storage.sync`, plus local annotation XML caching and enterprise kill-switch state in `chrome.storage.local`. |
-| `declarativeNetRequest` | Permission | Required to apply high-efficiency bundled network rules for tracker blocking without inspecting request payloads. |
-| `scripting` | Permission | Required to register dynamic MAIN-world scripts for user-selected video codec preferences (AV1, VP9) and 60 FPS stream limits. |
-| `alarms` | Permission | Required to schedule non-persistent background tasks and periodic state sync in full compliance with MV3 service worker lifecycle. |
-| `https://*.youtube.com/*` | Host Permission | Required to inject the ambient glow rendering canvas, audio processor graph, and player control toolbar into YouTube watch pages. Enforces pure HTTPS transport. |
-| `https://returnyoutubedislikeapi.com/*` | Host Permission | Optional feature: fetches public community dislike counts from the official Return YouTube Dislike API when enabled by the user (subject to enterprise policy override). |
-| `https://sponsor.ajay.app/*` | Host Permission | Optional feature: queries SponsorBlock community segments for creator promotions and sponsor segments when enabled by the user (subject to enterprise policy override). |
-| `https://storage.googleapis.com/*` | Host Permission | Optional feature: fetches archived community annotation XML files from path-style GCS bucket origin when Restore Annotations is enabled (subject to enterprise policy override). |
+| 1 | ScreenX | screenshot_6_screenx_glow |
+| 2 | Classic glow and popup | screenshot_1_ambient_lighting |
+| 3 | Audio equalizer and normalization | screenshot_7_audio_eq |
+| 4 | Speed and playback controls | screenshot_2_playback_settings |
+| 5 | Theatre Mode | screenshot_4_theatre_mode |
 
----
+Use one export per screenshot. Keep Stats, Frame Snap and Auto-Crop in the [extended gallery](../store_assets/README.md).
 
-## 4. Store Assets Checklist
-
-| Asset Type | Required Dimensions | Recommended Size | Project File Path |
-|---|---|---|---|
-| **Store Icon** | 128 × 128 px (PNG) | < 50 KB | [`icons/icon-128.png`](../icons/icon-128.png) |
-| **Small Promo Tile** | 440 × 280 px (PNG) | < 500 KB | [`store_assets/promo_tile_440x280.png`](../store_assets/promo_tile_440x280.png) (24.3 KB) |
-| **Marquee Promo Tile** | 1400 × 560 px (PNG) | 1.5 – 2.5 MB | [`store_assets/marquee_promo_1400x560.png`](../store_assets/marquee_promo_1400x560.png) (2.24 MB) |
-| **Screenshot 1: Ambient Glow & Popup** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_1_ambient_lighting.png`](../store_assets/screenshot_1_ambient_lighting.png) (719 KB PNG / 255 KB JPG) |
-| **Screenshot 2: Playback Settings** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_2_playback_settings.png`](../store_assets/screenshot_2_playback_settings.png) (1.43 MB PNG / 205 KB JPG) |
-| **Screenshot 3: Quality Stats HUD** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_3_stats_overlay.png`](../store_assets/screenshot_3_stats_overlay.png) (1.32 MB PNG / 173 KB JPG) |
-| **Screenshot 4: Clean Theater Mode** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_4_theatre_mode.png`](../store_assets/screenshot_4_theatre_mode.png) (1.06 MB PNG / 129 KB JPG) |
-| **Screenshot 5: 4K Snap, SponsorBlock & Ultrawide** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_5_frame_snap.png`](../store_assets/screenshot_5_frame_snap.png) (1.09 MB PNG / 381 KB JPG) |
-| **Screenshot 6: ScreenX 4-Sided Glow** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_6_screenx_glow.png`](../store_assets/screenshot_6_screenx_glow.png) (1003 KB PNG / 307 KB JPG) |
-| **Alternate: Crop Black Bars** | 1280 × 800 px (PNG/JPG) | < 2.0 MB | [`store_assets/screenshot_autocrop_blackbars.png`](../store_assets/screenshot_autocrop_blackbars.png) (1.20 MB PNG / 184 KB JPG) |
-| **Demonstration Video** | 1920 × 1080 px (MP4, 96s, 4.59 Mbps) | < 100 MB | [`store_assets/YouTube_CineGlow_Pro_Demo.mp4`](../store_assets/YouTube_CineGlow_Pro_Demo.mp4) (52.51 MB) |
-
----
+- [Store icon](../icons/icon-128.png) · 128 × 128 with 16 pixels of transparent padding on each side
+- [Small tile](../store_assets/promo_tile_440x280.png) · 440 × 280
+- [Marquee](../store_assets/marquee_promo_1400x560.png) · 1400 × 560
+- [Local demo](../store_assets/YouTube_CineGlow_Pro_Demo.mp4) · 1920 × 1080, 30 fps, 96 seconds. Leave the optional video field empty until the replacement has an approved YouTube URL.
 
 ## 5. Developer & Publisher Attribution
 - **Publisher:** Giri Manohar Vemula

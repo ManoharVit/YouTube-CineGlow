@@ -5,12 +5,16 @@ The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ---
 
-## [3.1.0] — Unreleased
+## [3.1.0] — 2026-12-23
+
+- Ask for separate approval in each Chrome profile before sending video IDs to SponsorBlock, Return Dislikes or the annotation archive. Each service requests its own optional host permission.
+- Stop lookups when access is withdrawn. Clear annotation entries when Restore Annotations is turned off.
+- Use system fonts for player overlays and include a short installation guide in the release archive.
 
 - Suspend ScreenX rendering when the player is offscreen, waiting or paused. Redraw when a frame or layout changes.
 - Load audio settings before building the Web Audio graph. Release listeners when a player is replaced.
 - Skip AI disclosure scans while Hide AI is off. Check changed cards when it is on.
-- Start fresh installations with Classic glow and make playback and layout changes opt-in.
+- Start new installs with ScreenX, Ad blocker and Auto-crop on. Keep saved preferences.
 - Restore saved Classic tuning for upgrades that had never selected a glow mode.
 - Apply quality preferences to the current YouTube player and keep unrelated settings changes separate.
 - Report active-tab status in the popup and limit reload to supported YouTube tabs.

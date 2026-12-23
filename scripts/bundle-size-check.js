@@ -11,7 +11,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'manifest.json'
 const ZIP_NAME = `YouTube-CineGlow-v${manifest.version}.zip`;
 const ZIP_PATH = path.join(REPO_ROOT, 'releases', ZIP_NAME);
 
-const MAX_CODE_BYTES = 750 * 1024; // 750 KB unpacked JS + CSS + HTML + JSON budget
+const MAX_CODE_BYTES = 780 * 1024; // Includes the popup preview. ZIP limit stays at 512 KiB.
 const MAX_ZIP_BYTES = 512 * 1024;  // 512 KB release zip budget
 
 const CODE_DIRS = ['background', 'content', 'popup', 'shared', 'rules'];

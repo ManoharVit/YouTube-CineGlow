@@ -7,6 +7,7 @@ const { test, describe, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { allowLookup } = require('./helpers/lookup-fixtures');
 const crypto = require('node:crypto');
 
 const {
@@ -122,7 +123,7 @@ describe('Tier 1: Feature Coverage (70 Tests)', () => {
     test('T1-F01-02: Rejection of Salesforce Lightning Platform URL Match', () => {
       const url = 'https://company.my.salesforce.com/lightning/page/home';
       assert.strictEqual(matchesAnyContentScript(url, manifest), false);
-      const hostPermitted = (manifest.host_permissions || []).some(pat => {
+      const hostPermitted = [...manifest.host_permissions, ...manifest.optional_host_permissions].some(pat => {
         const rx = matchPatternToRegExp(pat);
         return rx && rx.test(url);
       });
@@ -305,7 +306,7 @@ describe('Tier 1: Feature Coverage (70 Tests)', () => {
   describe('Feature 5: Security Agent & SSL Inspection Compatibility (T1-F05)', () => {
     test('T1-F05-01: Outbound HTTPS Fetch Transparent Proxying via Enterprise Root CA Simulation', async () => {
       const harness = setupEnterpriseHarness();
-      await harness.chrome.storage.sync.set({ returnDislikes: true });
+      await allowLookup(harness.chrome, 'returnDislikes');
       globalThis.window = harness.window;
       globalThis.document = harness.document;
       globalThis.chrome = harness.chrome;
@@ -370,7 +371,7 @@ describe('Tier 1: Feature Coverage (70 Tests)', () => {
 
     test('T1-F05-05: Clean TLS Transport Handshake Resilience over Intercepted SSL Connections', async () => {
       const harness = setupEnterpriseHarness();
-      await harness.chrome.storage.sync.set({ restoreAnnotations: true });
+      await allowLookup(harness.chrome, 'restoreAnnotations');
       globalThis.window = harness.window;
       globalThis.document = harness.document;
       globalThis.chrome = harness.chrome;
@@ -981,7 +982,7 @@ describe('Tier 1: Feature Coverage (70 Tests)', () => {
         if (typeof cb === 'function') cb({ success: false, status: 503 });
       };
 
-      await harness.chrome.storage.sync.set({ returnDislikes: true });
+      await allowLookup(harness.chrome, 'returnDislikes');
 
       new Function(fs.readFileSync(path.join(REPO_ROOT, 'content/return-dislikes.js'), 'utf8'))();
 
@@ -1502,7 +1503,7 @@ describe('Tier 2: Boundary & Corner Cases (70 Tests)', () => {
   describe('Feature 5 Boundaries: Security Agent & SSL Inspection Compatibility (T2-F05)', () => {
     test('T2-F05-01: Synthetic Zscaler/Proxy Dynamic Root CA Inspection', async () => {
       const harness = setupEnterpriseHarness();
-      await harness.chrome.storage.sync.set({ returnDislikes: true });
+      await allowLookup(harness.chrome, 'returnDislikes');
       globalThis.window = harness.window;
       globalThis.document = harness.document;
       globalThis.chrome = harness.chrome;
@@ -2484,7 +2485,7 @@ describe('Tier 3: Cross-Feature Combinations (16 Pairwise Tests)', () => {
 
   test('T3-INT-07: Corporate SSL Inspection / MITM Proxy x OAuth2 Token Refresh & API Egress', async () => {
     const harness = setupEnterpriseHarness();
-    await harness.chrome.storage.sync.set({ returnDislikes: true });
+    await allowLookup(harness.chrome, 'returnDislikes');
     globalThis.window = harness.window;
     globalThis.document = harness.document;
     globalThis.chrome = harness.chrome;
@@ -2958,7 +2959,7 @@ describe('Tier 4: Real-World Enterprise Workload Scenarios (7 Scenarios)', () =>
 
   test('T4-SCN-06: Zero-Trust Strict Proxy & MITM SSL Inspection', async () => {
     const harness = setupEnterpriseHarness();
-    await harness.chrome.storage.sync.set({ returnDislikes: true });
+    await allowLookup(harness.chrome, 'returnDislikes');
     globalThis.window = harness.window;
     globalThis.document = harness.document;
     globalThis.chrome = harness.chrome;

@@ -91,6 +91,42 @@ describe('Speed Button & Playback Speed Persistence Across Navigation', () => {
     assert.strictEqual(stored.preferredSpeed, 5.0, 'preferredSpeed must be persisted in chrome.storage.sync');
   });
 
+  test('speed toast uses one local monochrome symbol and updates at the 1× and 2× boundaries', async () => {
+    loadSpeedButton();
+    await new Promise(setImmediate);
+
+    const outlines = new Map();
+    for (const [rate, symbol, label] of [
+      [0.95, 'turtle', '0.95× Speed'],
+      [1, 'bolt', '1.0× Speed'],
+      [1.5, 'bolt', '1.5× Speed'],
+      [2, 'bolt', '2.0× Speed'],
+      [2.01, 'rocket', '2.01× Speed'],
+      [5, 'rocket', '5.0× Speed'],
+      [0.5, 'turtle', '0.5× Speed']
+    ]) {
+      window.CineGlowSpeed.setPlaybackSpeed(rate);
+      const toasts = player.querySelectorAll('.cineglow-speed-toast');
+      assert.equal(toasts.length, 1);
+      const [toast] = toasts;
+      assert.ok(toast.classList.contains('visible'));
+      assert.equal(toast.children.length, 2);
+      assert.equal(toast.querySelector('span').textContent, label);
+
+      const svg = toast.querySelector('svg');
+      assert.equal(svg.getAttribute('data-symbol'), symbol, label);
+      assert.equal(svg.getAttribute('aria-hidden'), 'true');
+      assert.equal(svg.getAttribute('fill'), 'currentColor');
+      assert.ok(svg.getAttribute('viewBox'));
+      assert.equal(svg.querySelectorAll('path').length, 1);
+      const outline = svg.querySelector('path').getAttribute('d');
+      assert.match(outline, /^[Mm]/);
+      if (outlines.has(symbol)) assert.equal(outline, outlines.get(symbol));
+      outlines.set(symbol, outline);
+    }
+    assert.equal(new Set(outlines.values()).size, 3, 'Each speed symbol needs a distinct outline');
+  });
+
   test('persists 5.0x speed when navigating to a new video and YouTube resets playbackRate to 1.0', async () => {
     loadSpeedButton();
     await new Promise(r => setTimeout(r, 10));
@@ -501,26 +537,29 @@ describe('Speed Button & Playback Speed Persistence Across Navigation', () => {
     window.dispatchEvent(Object.defineProperty(key, 'isTrusted', { value: true }));
   }
 
-  test('automatic 4x never becomes a preference and an explicit override wins', async () => {
-    loadSpeedButton();
-    window.CineGlowSpeed.setPlaybackSpeed(1.25);
-    await new Promise(setImmediate);
-    setAd(true);
-    video.playbackRate = 1;
-    window.CineGlowAdBlock = { isPrerollBoost: v => v.playbackRate === 4 };
-    try {
-      speedKey();
-      video.playbackRate = 4;
-      video.dispatchEvent(new Event('ratechange'));
-      assert.equal(window.CineGlowSpeed.preferredSpeed, 1.25);
-      speedKey();
-      video.playbackRate = 1.75;
-      video.dispatchEvent(new Event('ratechange'));
-      assert.equal(window.CineGlowSpeed.preferredSpeed, 1.75);
-    } finally {
-      delete window.CineGlowAdBlock;
-    }
-  });
+  for (const automaticRate of [16, 8]) {
+    test(`automatic ${automaticRate}x never becomes a preference and an explicit override wins`, async () => {
+      loadSpeedButton();
+      window.CineGlowSpeed.setPlaybackSpeed(1.25);
+      await new Promise(setImmediate);
+      setAd(true);
+      video.playbackRate = 1;
+      window.CineGlowAdBlock = { isAutomaticAdRate: v => v.playbackRate === automaticRate };
+      try {
+        speedKey();
+        video.playbackRate = automaticRate;
+        video.dispatchEvent(new Event('ratechange'));
+        assert.equal(window.CineGlowSpeed.preferredSpeed, 1.25);
+        assert.equal((await chrome.storage.sync.get('preferredSpeed')).preferredSpeed, 1.25);
+        speedKey();
+        video.playbackRate = 1.75;
+        video.dispatchEvent(new Event('ratechange'));
+        assert.equal(window.CineGlowSpeed.preferredSpeed, 1.75);
+      } finally {
+        delete window.CineGlowAdBlock;
+      }
+    });
+  }
 
   for (const [input, rate] of [['shortcut', 1.75], ['speed menu', 1.5], ['preset', 1.5], ['2x key', 2]]) {
     test(`a confirmed ${input} change during an ad survives the return to content`, async () => {

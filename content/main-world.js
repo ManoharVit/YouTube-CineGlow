@@ -25,16 +25,17 @@
   const changedFeedCards = new Set();
   let configTimers = [];
 
-  const MAIN_SKIP_BUTTON_SELECTOR = [
-    '.ytp-ad-skip-button-modern',
-    '.ytp-ad-skip-button',
-    '.ytp-skip-ad-button',
-    '.ytp-ad-skip-button-slot button',
-    '[id^="skip-button:"] button',
+  const SKIP_BUTTONS = [
+    'button.ytp-skip-ad-button',
     'button.ytp-ad-skip-button-modern',
+    'button.ytp-ad-skip-button',
+    'button[id^="skip-button:"]',
+    '.ytp-ad-skip-button-slot button',
+    '.ytp-ad-skip-ad-slot button',
     '.ytp-ad-skip-button-container button',
-    '.ytp-ad-overlay-close-button'
+    '[id^="skip-button:"] button'
   ].join(', ');
+  const MAIN_SKIP_BUTTON_SELECTOR = SKIP_BUTTONS + ', .ytp-ad-skip-button-modern, .ytp-ad-skip-button, .ytp-skip-ad-button, .ytp-ad-overlay-close-button';
 
   const releaseAdProperties = [];
   function defineAdProperty(target, name, descriptor) {
@@ -183,11 +184,24 @@
 
     function prunePlayerAds(data, visited = new WeakSet()) {
       if (isKilled || !adBlockEnabled || !data || typeof data !== 'object') return data;
-      // Keep the watch player's ad timeline aligned with the media stream.
-      if (window.location.pathname === '/watch' && data.streamingData) return data;
       if (visited.has(data)) return data;
       visited.add(data);
       try {
+        if (window.location.pathname === '/watch' && data.streamingData) {
+          // Only clear placement lists on playable, on-demand watch responses.
+          // Keep the stream, playback tracking and timing metadata intact.
+          const details = data.videoDetails;
+          const { formats, adaptiveFormats } = data.streamingData;
+          if (data.playabilityStatus?.status !== 'OK' || !details?.videoId ||
+              details.isLive || details.isLiveContent || details.isUpcoming ||
+              ![formats, adaptiveFormats].some(list => Array.isArray(list) && list.length)) return data;
+
+          for (const key of ['adPlacements', 'playerAds', 'adSlots']) {
+            if (Array.isArray(data[key]) && data[key].length) data[key] = [];
+          }
+          return data;
+        }
+
         for (const key of AD_KEYS_TO_DELETE) {
           if (key in data) {
             if (Array.isArray(data[key])) {
@@ -225,7 +239,7 @@
       return data;
     }
 
-    // --- Phase 3: Global JSON.parse Hook (covers fetch().json() and inline JSON) ---
+    // --- Phase 3: Filter player responses parsed through JSON.parse ---
     try {
       if (typeof JSON !== 'undefined' && typeof JSON.parse === 'function') {
         origJSONParse = JSON.parse;
@@ -943,6 +957,7 @@
   const NON_PAUSE_PLAYER_CONTROLS = [
     MAIN_SKIP_BUTTON_SELECTOR,
     '.cineglow-floating-toolbar',
+    '#cineglow-hud-host',
     '.cineglow-sponsor-notice',
     '#cineglow-ab-host',
     '.ytp-progress-bar',
@@ -980,6 +995,7 @@
     if (isKilled || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target?.matches?.('input, textarea, [contenteditable]') || e.target?.closest?.('ytd-searchbox, ytd-commentbox, yt-searchbox')) return;
     if (e.target?.closest?.(MAIN_SKIP_BUTTON_SELECTOR)) return;
+    if (e.key === ' ' && e.target?.closest?.('#cineglow-hud-host, .cineglow-record-wrapper')) return;
     if (e.key === ' ' || e.key === 'k' || e.key === 'K' || e.key === 'MediaPlayPause') {
       const player = getPlayerElement();
       const video = (player && (player.querySelector('video.html5-main-video') || player.querySelector('video'))) || document.querySelector('video.html5-main-video') || document.querySelector('video');
@@ -1085,25 +1101,66 @@
     return true;
   }
 
-  function handleForceSkipMessage(event) {
-    if (isKilled || !adBlockEnabled || document.hidden || !isTrustedSameWindowMessage(event) ||
-        event.data?.type !== 'CINEGLOW_FORCE_SKIP_AD') return;
-    const player = getPlayerElement();
-    if (!isAdActive(player) || typeof player.skipAd !== 'function') return;
-    try { player.skipAd(); } catch (_) {}
-    if (!isAdActive(player) && !userPausedCurrentNav) resumePlaybackIfStalled(true);
+  function onAdState(event) {
+    if (isKilled || event.target !== document || typeof event.detail !== 'boolean') return;
+    const enabled = event.detail;
+    if (enabled === adBlockEnabled) return;
+    adBlockEnabled = enabled;
+    if (!enabled) return removeAdHooks();
+    installAdHooks();
+    startBootstrapObserver();
+    refreshBranding();
   }
 
-  function handleAdBlockStateMessage(event) {
-    if (isKilled || !isTrustedSameWindowMessage(event)) return;
-    if (event.data?.type === 'CINEGLOW_SET_ADBLOCK_STATE') {
-      const enabled = (event.data.enabled ?? event.data.payload?.enabled) === true;
-      if (enabled === adBlockEnabled) return;
-      adBlockEnabled = enabled;
-      if (!enabled) return removeAdHooks();
-      installAdHooks();
-      startBootstrapObserver();
-      refreshBranding();
+  // Ignore placeholders that YouTube has not made visible yet.
+  function hasPlayerLayout(element, player) {
+    if (element.closest('[hidden]')) return false;
+    let node = element;
+    while (node && node !== player) {
+      if (node.style.display === 'none' || node.style.visibility === 'hidden' || node.style.opacity === '0') return false;
+      node = node.parentElement;
+    }
+    if (node !== player) return false;
+    const rect = element.getClientRects()[0];
+    return Boolean(rect && rect.width > 0 && rect.height > 0);
+  }
+
+  function hasActiveCountdown(interstitial) {
+    if (!interstitial) return false;
+    for (const countdown of interstitial.querySelectorAll('.ytp-timed-pie-countdown')) {
+      if (hasPlayerLayout(countdown, interstitial)) return true;
+    }
+    return false;
+  }
+
+  function findReadySkipButton(player) {
+    for (const button of player.querySelectorAll(SKIP_BUTTONS)) {
+      if (button.disabled || button.closest(
+        '[inert], [aria-disabled="true"], [aria-hidden="true"], .ytp-ad-overlay-close-button, .ytp-ad-preview-container'
+      )) continue;
+      const interstitial = button.closest('.ytp-video-interstitial-buttoned-centered-layout');
+      if (hasActiveCountdown(interstitial)) continue;
+      if (hasPlayerLayout(button, player)) return button;
+    }
+    return null;
+  }
+
+  function tryPlayerSkip(event) {
+    const video = event.target;
+    if (isKilled || !adBlockEnabled || document.hidden || video?.tagName !== 'VIDEO' ||
+        !video.muted || video.paused || video.ended || video.seeking || video.readyState < 2 ||
+        video.hasAttribute('data-cineglow-sponsor-ff')) return;
+    const player = getPlayerElement();
+    if (!player?.classList.contains('ad-showing') ||
+        video !== (player.querySelector('video.html5-main-video') || player.querySelector('video'))) return;
+    if (!findReadySkipButton(player)) return;
+    if (typeof player.skipAd !== 'function') return;
+    try {
+      player.skipAd();
+      // Let the player finish before considering a fallback click.
+      event.preventDefault();
+    } catch (_) {
+      // Leave the request uncanceled so the ready button can be used now.
     }
   }
 
@@ -1340,8 +1397,8 @@
     window.removeEventListener('message', handleStatsMessage);
     window.removeEventListener('message', handleAiDisclosureMessage);
     document.removeEventListener('cineglow:ai-feed-card-changed', handleFeedCardChanged);
-    window.removeEventListener('message', handleForceSkipMessage);
-    window.removeEventListener('message', handleAdBlockStateMessage);
+    document.removeEventListener('cineglow:ad-state', onAdState);
+    document.removeEventListener('cineglow:try-ad-skip', tryPlayerSkip, true);
     window.removeEventListener('message', handlePreferredSpeedMessage);
     window.removeEventListener('message', handleKillSwitchMessage);
     document.removeEventListener('visibilitychange', refreshBranding);
@@ -1365,8 +1422,8 @@
   window.addEventListener('message', handleStatsMessage);
   window.addEventListener('message', handleAiDisclosureMessage);
   document.addEventListener('cineglow:ai-feed-card-changed', handleFeedCardChanged);
-  window.addEventListener('message', handleForceSkipMessage);
-  window.addEventListener('message', handleAdBlockStateMessage);
+  document.addEventListener('cineglow:ad-state', onAdState);
+  document.addEventListener('cineglow:try-ad-skip', tryPlayerSkip, true);
   window.addEventListener('message', handlePreferredSpeedMessage);
   window.addEventListener('message', handleKillSwitchMessage);
 

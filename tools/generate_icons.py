@@ -158,10 +158,12 @@ def render(size: int) -> bytes:
     offsets = tuple((idx + 0.5) / SUPERSAMPLE for idx in range(SUPERSAMPLE))
     stride = 1 + size * 4
     buf = bytearray(size * stride)
-    for py in range(size):
+    pad = 16 if size == 128 else 0
+    artwork_size = size - 2 * pad
+    for py in range(pad, size - pad):
         row_offset = py * stride + 1
-        for px in range(size):
-            r, g, b, a = sample_pixel(px, py, size, offsets)
+        for px in range(pad, size - pad):
+            r, g, b, a = sample_pixel(px - pad, py - pad, artwork_size, offsets)
             pos = row_offset + px * 4
             buf[pos] = r
             buf[pos + 1] = g

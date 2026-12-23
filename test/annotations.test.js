@@ -91,7 +91,7 @@ describe('Annotations Opt-in Lifecycle & Network Guard', () => {
   });
 
   test('does not request annotations when saved preference is explicitly false', async () => {
-    env.chrome.storage.sync._data['restoreAnnotations'] = false;
+    env.chrome.storage.local._data.lookupV1_restoreAnnotations = false;
 
     const anno = loadAnnotations();
     await new Promise(r => setTimeout(r, 20));
@@ -101,7 +101,7 @@ describe('Annotations Opt-in Lifecycle & Network Guard', () => {
   });
 
   test('initializes and requests annotations only when restoreAnnotations is enabled in storage', async () => {
-    env.chrome.storage.sync._data['restoreAnnotations'] = true;
+    env.chrome.storage.local._data.lookupV1_restoreAnnotations = true;
 
     const anno = loadAnnotations();
     await new Promise(r => setTimeout(r, 20));
@@ -114,7 +114,7 @@ describe('Annotations Opt-in Lifecycle & Network Guard', () => {
 
   test('responds dynamically to storage toggle: disables and tears down on false, initializes on true', async () => {
     // Start enabled
-    env.chrome.storage.sync._data['restoreAnnotations'] = true;
+    env.chrome.storage.local._data.lookupV1_restoreAnnotations = true;
     const anno = loadAnnotations();
     await new Promise(r => setTimeout(r, 20));
     assert.strictEqual(anno.isEnabled(), true);
@@ -122,21 +122,21 @@ describe('Annotations Opt-in Lifecycle & Network Guard', () => {
 
     // User disables in popup
     for (const listener of env.chrome.storage.onChanged._listeners) {
-      listener({ restoreAnnotations: { newValue: false } }, 'sync');
+      listener({ lookupV1_restoreAnnotations: { newValue: false } }, 'local');
     }
     assert.strictEqual(anno.isEnabled(), false, 'Must disable when toggle changed to false');
 
     // User re-enables in popup
     sentMessages.length = 0;
     for (const listener of env.chrome.storage.onChanged._listeners) {
-      listener({ restoreAnnotations: { newValue: true } }, 'sync');
+      listener({ lookupV1_restoreAnnotations: { newValue: true } }, 'local');
     }
     assert.strictEqual(anno.isEnabled(), true, 'Must re-enable when toggle changed to true');
     assert.strictEqual(sentMessages.length, 1, 'Must request annotations upon re-enabling');
   });
 
   test('attaches timeupdate listener and tracks player when video element mounts dynamically after annotations initialization', async () => {
-    env.chrome.storage.sync._data['restoreAnnotations'] = true;
+    env.chrome.storage.local._data.lookupV1_restoreAnnotations = true;
 
     // Simulate initial player state before <video> element is mounted in DOM
     globalThis.window.CineGlowPlayer.video = null;
@@ -161,7 +161,7 @@ describe('Annotations Opt-in Lifecycle & Network Guard', () => {
   });
 
   test('rapid storage toggles do not leak duplicate overlay containers or interval timers', async () => {
-    env.chrome.storage.sync._data['restoreAnnotations'] = true;
+    env.chrome.storage.local._data.lookupV1_restoreAnnotations = true;
     const anno = loadAnnotations();
     await new Promise(r => setTimeout(r, 20));
 
@@ -169,13 +169,13 @@ describe('Annotations Opt-in Lifecycle & Network Guard', () => {
     for (let i = 0; i < 10; i++) {
       const toggle = (i % 2 === 0);
       for (const listener of env.chrome.storage.onChanged._listeners) {
-        listener({ restoreAnnotations: { newValue: toggle } }, 'sync');
+        listener({ lookupV1_restoreAnnotations: { newValue: toggle } }, 'local');
       }
     }
 
     // End in disabled state
     for (const listener of env.chrome.storage.onChanged._listeners) {
-      listener({ restoreAnnotations: { newValue: false } }, 'sync');
+      listener({ lookupV1_restoreAnnotations: { newValue: false } }, 'local');
     }
 
     assert.strictEqual(anno.isEnabled(), false);

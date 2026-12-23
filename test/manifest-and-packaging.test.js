@@ -16,8 +16,8 @@ const APPROVED_PERMISSIONS = [
   'storage'
 ];
 
-const APPROVED_HOST_PERMISSIONS = [
-  'https://*.youtube.com/*',
+const APPROVED_HOST_PERMISSIONS = ['https://*.youtube.com/*'];
+const OPTIONAL_HOST_PERMISSIONS = [
   'https://returnyoutubedislikeapi.com/*',
   'https://sponsor.ajay.app/*',
   'https://storage.googleapis.com/*'
@@ -105,7 +105,8 @@ describe('Manifest & Packaging QA Checks (MAN-01 through MAN-06)', () => {
 
   test('MAN-03: permissions and host_permissions strictly match approved allowlists', () => {
     assert.deepStrictEqual([...(manifest.permissions || [])].sort(), [...APPROVED_PERMISSIONS].sort());
-    assert.deepStrictEqual([...(manifest.host_permissions || [])].sort(), [...APPROVED_HOST_PERMISSIONS].sort());
+    assert.deepStrictEqual(manifest.host_permissions, APPROVED_HOST_PERMISSIONS);
+    assert.deepStrictEqual([...manifest.optional_host_permissions].sort(), [...OPTIONAL_HOST_PERMISSIONS].sort());
   });
 
   test('MAN-04: production scripts and HTML contain no dynamic code execution or remote scripts', () => {
@@ -167,4 +168,112 @@ describe('Manifest & Packaging QA Checks (MAN-01 through MAN-06)', () => {
       assert.strictEqual(dims.height, Number(size), `${rel} height must be ${size}px`);
     }
   });
+});
+
+test('CWS-T23 every lookup maps one-to-one to an optional origin', () => {
+  const { CINEGLOW_LOOKUPS } = require('../shared/defaults');
+  const services = Object.values(CINEGLOW_LOOKUPS);
+  assert.deepEqual(services.map(s => s.origin).sort(), [...OPTIONAL_HOST_PERMISSIONS].sort());
+  assert.deepEqual(services.map(s => s.origin).sort(), [...manifest.optional_host_permissions].sort());
+  assert.equal(new Set(services.map(s => s.consentKey)).size, services.length);
+  assert.ok(services.every(s => !manifest.host_permissions.includes(s.origin)));
+});
+
+const readText = rel => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+
+test('CWS-T24 the store draft matches fresh settings and chapter marker behavior', () => {
+  const fresh = new Function(readText('shared/defaults.js') + '\nreturn CINEGLOW_FRESH_INSTALL_DEFAULTS;')();
+  const listing = readText('docs/CHROMEWEBSTORE.md').split('## Graphics')[0];
+  assert.equal(fresh.screenXMode, true);
+  assert.equal(fresh.adblockEnabled, true);
+  assert.equal(fresh.removeBlackBars, true);
+  assert.equal(fresh.hideInfoCards, true);
+  assert.equal(fresh.hideScrollbar, true);
+  assert.equal(fresh.hideEndCards, true);
+  assert.ok(listing.includes(manifest.description));
+  assert.match(listing, /new install[^.]*ScreenX[^.]*Ad blocker[^.]*Auto-crop[^.]*Hide info cards[^.]*Hide scrollbar[^.]*Hide end screens[^.]*default/i);
+  assert.match(listing, /keeps[^.]*synced/i);
+  assert.match(listing, /Classic mode[^.]*bass/i);
+  assert.match(listing, /chapter hints[^.]*marker/i);
+  assert.match(listing, /Functionality & UI/);
+  assert.doesNotMatch(listing, /chapter skipping|instant skip|safely amplify|prevents sudden loudness/i);
+  for (const host of manifest.optional_host_permissions) assert.ok(listing.includes(new URL(host).hostname));
+});
+
+test('Professional Editor uses the original wide sunset as its only preview image', () => {
+  const sunset = path.join(REPO_ROOT, 'popup/preview-sunset.png');
+  assert.deepEqual(readPngDimensions(sunset), { width: 380, height: 142 });
+  const css = readText('popup/popup.css');
+  assert.match(css, /preview-sunset\.png/);
+  assert.doesNotMatch(css, /preview-(?:lake|night)\.png/);
+});
+
+// Read JPEG segment lengths up to the first baseline, extended, or progressive frame.
+function jpegSize(file) {
+  const bytes = fs.readFileSync(file);
+  assert.equal(bytes.readUInt16BE(0), 0xffd8, file);
+  for (let offset = 2; offset + 9 < bytes.length;) {
+    const marker = bytes.readUInt16BE(offset);
+    if ([0xffc0, 0xffc1, 0xffc2].includes(marker)) {
+      return [bytes.readUInt16BE(offset + 7), bytes.readUInt16BE(offset + 5)];
+    }
+    if (marker === 0xffda) break;
+    offset += 2 + bytes.readUInt16BE(offset + 2);
+  }
+  assert.fail('Missing JPEG frame: ' + file);
+}
+
+test('CWS-T25 screenshots, promo exports and icon artwork have store dimensions', () => {
+  const assets = path.join(REPO_ROOT, 'store_assets');
+  for (const file of ['1_ambient_lighting', '2_playback_settings', '3_stats_overlay', '4_theatre_mode',
+    '5_frame_snap', '6_screenx_glow', '7_audio_eq', 'autocrop_blackbars']) {
+    const base = path.join(assets, 'screenshot_' + file);
+    assert.deepEqual(readPngDimensions(base + '.png'), { width: 1280, height: 800 });
+    assert.deepEqual(jpegSize(base + '.jpg'), [1280, 800]);
+  }
+  assert.deepEqual(readPngDimensions(path.join(assets, 'promo_tile_440x280.png')), { width: 440, height: 280 });
+  assert.deepEqual(readPngDimensions(path.join(assets, 'marquee_promo_1400x560.png')), { width: 1400, height: 560 });
+  assert.deepEqual(jpegSize(path.join(assets, 'marquee_promo_1400x560.jpg')), [1400, 560]);
+
+  // generate_icons.py writes one unfiltered RGBA IDAT chunk.
+  const icon = fs.readFileSync(path.join(REPO_ROOT, manifest.icons[128]));
+  assert.equal(icon[25], 6, 'Store icon must be RGBA');
+  const start = icon.indexOf('IDAT');
+  assert.ok(start >= 4);
+  const pixels = require('node:zlib').inflateSync(icon.subarray(start + 4, start + 4 + icon.readUInt32BE(start - 4)));
+  const stride = 128 * 4 + 1;
+  assert.equal(pixels.length, stride * 128);
+  const xValues = new Set(), yValues = new Set();
+  for (let y = 0; y < 128; y++) {
+    assert.equal(pixels[y * stride], 0);
+    for (let x = 0; x < 128; x++) {
+      if (!pixels[y * stride + 4 * x + 4]) continue;
+      xValues.add(x);
+      yValues.add(y);
+    }
+  }
+  for (const axis of [xValues, yValues]) {
+    assert.deepEqual([Math.min(...axis), Math.max(...axis)], [16, 111]);
+  }
+});
+
+test('CWS-T26 the mapped release README has no missing local links', () => {
+  const builder = readText('scripts/package-release.py');
+  assert.match(builder, /files\["README\.md"\]\s*=\s*files\.pop\("docs\/RELEASE_README\.md"\)/);
+  const readme = readText('docs/RELEASE_README.md');
+  assert.ok(readme.includes(manifest.version));
+  assert.ok(readme.includes('PRIVACY.md'));
+  assert.ok(readme.includes('Load unpacked'));
+  for (const [, target] of readme.matchAll(/\]\(([^)]+)\)/g)) {
+    if (!target.startsWith('https://')) assert.equal(target, 'LICENSE');
+  }
+});
+
+test('CWS-T27 active marketing sources avoid outdated releases and absolute claims', () => {
+  for (const name of ['marquee.html', 'demo_showcase.html', 'generate_narration.py']) {
+    const copy = readText('tools/' + name);
+    assert.doesNotMatch(copy, /v3\.0\.[01]|zero (?:lag|latency|background CPU)|instant skip/i, name);
+    assert.doesNotMatch(copy, /16[×x][^.\n]*(?:chapters|video ads)|(?:493|495) (?:automated|QA|tests)/i, name);
+  }
+  assert.doesNotMatch(readText('tools/render_demo_video.js'), /soundtrack_with_narration\.wav/);
 });

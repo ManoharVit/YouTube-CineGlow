@@ -95,7 +95,8 @@
     const video = getMainVideo();
     if (!e.isTrusted || !video || video.hasAttribute('data-cineglow-sponsor-ff')) return;
     const step = e.type === 'click' ? 0 : (e.key === '>' || e.key === '.' ? 1 : -1);
-    const boosted = window.CineGlowAdBlock?.isPrerollBoost?.(video);
+    const boosted = window.CineGlowAdBlock?.isAutomaticAdRate?.(video);
+    window.CineGlowAdBlock?.cancelRateRecovery?.(video);
     adSpeedIntent = { video, src: video.currentSrc, rate: video.playbackRate, step, boosted, at: Date.now() };
   }
 
@@ -103,7 +104,7 @@
     const intent = adSpeedIntent;
     adSpeedIntent = null;
     const rate = video.playbackRate;
-    if (window.CineGlowAdBlock?.isPrerollBoost?.(video)) return;
+    if (window.CineGlowAdBlock?.isAutomaticAdRate?.(video)) return;
     if (!checkAdActive() || video !== getMainVideo() || video.currentSrc !== intent.src ||
         Date.now() - intent.at >= 600 || video.readyState < 2 || isApplyingSpeed ||
         video.hasAttribute('data-cineglow-sponsor-ff') || !(rate >= 0.1 && rate <= 10)) return;
@@ -238,16 +239,48 @@
     return `${rounded.toFixed(2)}×`;
   }
 
+  // Noto Emoji, weight 400. Copyright 2013 Google LLC. Glyphs use a Y-up axis.
+  // SIL Open Font License 1.1: https://github.com/google/fonts/blob/main/ofl/notoemoji/OFL.txt
+  const SPEED_SYMBOLS = {
+    turtle: {
+      viewBox: '60 -1780 2480 2140',
+      path: 'M1427 -290Q1356 -290 1315 -272Q1274 -254 1239 -213Q1218 -188 1211 -124.5Q1204 -61 1204 24L851 46Q854 24 854 6Q854 -92 799 -138.5Q744 -185 619 -185Q554 -185 497 -166Q440 -147 405.5 -109.5Q371 -72 371 -17Q371 37 389 86.5Q407 136 424 173Q283 253 206.5 380Q130 507 130 660Q130 813 202 934Q274 1055 399.5 1125Q525 1195 686 1195Q884 1195 1020 1087.5Q1156 980 1217 779L1256 650Q1279 574 1330.5 519Q1382 464 1485 464Q1679 464 1814 519Q1949 574 2032.5 657Q2116 740 2154 826.5Q2192 913 2192 977Q2192 1111 2134.5 1229.5Q2077 1348 1973.5 1438.5Q1870 1529 1729.5 1580.5Q1589 1632 1423 1632Q1151 1632 966 1516Q781 1400 674 1158L577 1149Q696 1429 905.5 1569.5Q1115 1710 1423 1710Q1592 1710 1744.5 1658Q1897 1606 2016 1509Q2135 1412 2203.5 1276Q2272 1140 2272 972Q2272 888 2224.5 787Q2177 686 2080.5 594.5Q1984 503 1835.5 444.5Q1687 386 1485 386Q1364 386 1290 448.5Q1216 511 1181 626L1141 755Q1086 934 970.5 1024.5Q855 1115 686 1115Q548 1115 440.5 1056Q333 997 271.5 894.5Q210 792 210 660Q210 513 292.5 394.5Q375 276 529 208Q486 121 468.5 72.5Q451 24 451 -17Q451 -56 498.5 -80.5Q546 -105 619 -105Q712 -105 743 -80Q774 -55 774 6Q774 36 772.5 68Q771 100 767 131L1281 96Q1281 11 1284.5 -48.5Q1288 -108 1294 -155Q1317 -183 1344.5 -196.5Q1372 -210 1427 -210Q1524 -210 1570.5 -175Q1617 -140 1617 -86Q1617 -43 1608.5 16Q1600 75 1580 159Q1612 168 1672 194Q1732 220 1797 255.5Q1862 291 1908 329Q1937 277 1971 247.5Q2005 218 2066 218Q2137 218 2180.5 246Q2224 274 2224 315Q2224 347 2217.5 395Q2211 443 2202 483Q2189 542 2182 591.5Q2175 641 2175 675Q2224 724 2263.5 768.5Q2303 813 2331.5 850.5Q2360 888 2375 917.5Q2390 947 2390 966Q2390 971 2387.5 974Q2385 977 2377 977Q2350 977 2313.5 966.5Q2277 956 2242 937L2204 1007Q2248 1031 2295.5 1044Q2343 1057 2380 1057Q2419 1057 2444.5 1028Q2470 999 2470 960Q2470 906 2412 826Q2354 746 2254 643Q2257 605 2269.5 544.5Q2282 484 2293 422Q2304 360 2304 315Q2304 236 2236 187Q2168 138 2066 138Q1999 138 1957.5 162Q1916 186 1891 219Q1844 188 1782 157.5Q1720 127 1673 110Q1686 48 1691.5 -1Q1697 -50 1697 -86Q1697 -178 1626 -234Q1555 -290 1427 -290ZM633 497Q609 497 573.5 519Q538 541 510.5 569Q483 597 483 616Q483 624 489.5 630.5Q496 637 503 637Q516 637 542 617Q568 597 594.5 577Q621 557 633 557Q651 557 673 570Q695 583 750 623Q767 635 779.5 622.5Q792 610 783 595Q768 571 739.5 548.5Q711 526 681 511.5Q651 497 633 497ZM468 703Q432 703 406.5 732.5Q381 762 381 803Q381 844 406.5 873.5Q432 903 468 903Q503 903 528.5 873.5Q554 844 554 803Q554 762 528.5 732.5Q503 703 468 703ZM808 703Q772 703 746.5 732.5Q721 762 721 803Q721 844 746.5 873.5Q772 903 808 903Q843 903 868.5 873.5Q894 844 894 803Q894 762 868.5 732.5Q843 703 808 703ZM1444 626Q1428 790 1401.5 935Q1375 1080 1349 1174Q1284 1200 1194.5 1221Q1105 1242 959 1270Q931 1241 912.5 1205.5Q894 1170 876 1128L792 1167Q820 1203 846 1247.5Q872 1292 883 1329Q873 1349 851.5 1375.5Q830 1402 810 1421L879 1477Q903 1435 934.5 1406.5Q966 1378 1019 1356Q1072 1334 1159.5 1313Q1247 1292 1383 1266Q1484 1304 1577 1345Q1670 1386 1749 1425Q1761 1449 1772 1490Q1783 1531 1787 1566L1868 1526Q1862 1492 1853 1461Q1844 1430 1830 1401Q1894 1294 1970 1182.5Q2046 1071 2127 975L2060 885Q1998 989 1948 1065Q1898 1141 1852.5 1203Q1807 1265 1757 1325Q1669 1297 1599.5 1267.5Q1530 1238 1450 1184Q1470 1041 1496 905Q1522 769 1554 634ZM1471 584Q1397 584 1327 598Q1257 612 1198 643L1237 712Q1277 687 1339 674.5Q1401 662 1471 662Q1584 662 1694.5 697Q1805 732 1902.5 794.5Q2000 857 2073 941Q2146 1025 2183 1122L2250 1083Q2210 972 2128 880.5Q2046 789 1938 722.5Q1830 656 1709 620Q1588 584 1471 584Z'
+    },
+    bolt: {
+      viewBox: '400 -1810 1800 2220',
+      path: 'M766 -340Q738 -340 718 -320.5Q698 -301 698 -272Q698 -256 707 -234.5Q716 -213 744 -167L1147 492H546Q515 492 492.5 512.5Q470 533 470 564Q470 604 501 628L1840 1710Q1857 1724 1871.5 1732Q1886 1740 1900 1740Q1941 1740 1962.5 1706Q1984 1672 1959 1631L1519 913H2054Q2086 913 2108 893Q2130 873 2130 841Q2130 802 2100 777L853 -292Q822 -319 802.5 -329.5Q783 -340 766 -340ZM800 -239 2042 826Q2045 828 2044.5 830.5Q2044 833 2040 833H1383L1869 1628Q1871 1632 1869 1633.5Q1867 1635 1863 1632L558 578Q555 576 555.5 574Q556 572 559 572H1283L792 -232Q788 -239 791 -241.5Q794 -244 800 -239Z'
+    },
+    rocket: {
+      viewBox: '220 -1760 2160 2170',
+      path: 'M1126 -340 1023 -82 1138 172Q1047 177 970 225.5Q893 274 845.5 352Q798 430 794 522L526 373L302 464L290 552L551 799L920 862Q997 980 1106 1098.5Q1215 1217 1343.5 1323Q1472 1429 1605 1512Q1738 1595 1864 1642.5Q1990 1690 2094 1690Q2198 1690 2254 1636Q2310 1582 2310 1479Q2310 1384 2262.5 1264Q2215 1144 2133 1013.5Q2051 883 1946 755Q1841 627 1725 515.5Q1609 404 1495 323L1442 -75L1209 -340ZM547 -221 553 -131Q493 -139 442.5 -143.5Q392 -148 343 -148Q375 -89 396 -36.5Q417 16 434 68Q451 120 474.5 158.5Q498 197 535 234Q583 282 653 308.5Q723 335 789 336V256Q734 255 680.5 233Q627 211 592 177Q561 146 543 116.5Q525 87 510 43Q502 18 493 -7.5Q484 -33 473 -60Q501 -57 538 -50.5Q575 -44 624 -33L634 -114Q684 -95 725 -67.5Q766 -40 806 1Q856 53 883 145L960 123Q944 69 921 25Q898 -19 863 -55Q790 -130 716 -165.5Q642 -201 547 -221ZM1001 70Q958 72 905.5 103Q853 134 805 182Q757 230 726 282.5Q695 335 693 378Q738 439 799 484L928 295L1108 176Q1086 145 1059.5 118.5Q1033 92 1001 70ZM519 461 802 618Q813 656 828.5 694.5Q844 733 866 771L588 726L371 519ZM1179 -255 1367 -40 1406 262Q1310 200 1232 184L1108 -82ZM1477 347Q1411 351 1327 399Q1243 447 1156 523Q1104 569 1061 632Q1018 695 991 760.5Q964 826 960 876L1027 924Q1029 884 1052 822.5Q1075 761 1115.5 696.5Q1156 632 1210 582Q1291 507 1375 462.5Q1459 418 1520 414ZM1544 763Q1474 763 1424 813Q1374 863 1374 933Q1374 1004 1424 1053.5Q1474 1103 1544 1103Q1615 1103 1664.5 1053.5Q1714 1004 1714 933Q1714 863 1664.5 813Q1615 763 1544 763ZM1149 247Q1221 247 1313.5 295Q1406 343 1509 425.5Q1612 508 1714.5 614.5Q1817 721 1909.5 838.5Q2002 956 2074.5 1073.5Q2147 1191 2188.5 1296Q2230 1401 2230 1482Q2230 1539 2199 1575.5Q2168 1612 2091 1612Q1993 1612 1865.5 1558.5Q1738 1505 1600.5 1414Q1463 1323 1333.5 1209.5Q1204 1096 1099 974Q994 852 932 737Q870 622 870 530Q870 455 910 390.5Q950 326 1014 286.5Q1078 247 1149 247ZM2093 1008Q2015 1013 1931.5 1052.5Q1848 1092 1780 1159Q1715 1223 1674.5 1309.5Q1634 1396 1629 1484L1709 1488Q1712 1433 1740.5 1357.5Q1769 1282 1836 1217Q1902 1153 1972 1122Q2042 1091 2097 1088Z'
+    }
+  };
+
   function showSpeedToast(player, rate) {
     if (!player) return;
     if (!toastEl || !player.contains(toastEl)) {
       toastEl?.remove();
       toastEl = document.createElement('div');
       toastEl.className = 'cineglow-speed-toast';
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('fill', 'currentColor');
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('transform', 'scale(1 -1)');
+      svg.appendChild(path);
+      toastEl.appendChild(svg);
+      toastEl.appendChild(document.createElement('span'));
       player.appendChild(toastEl);
     }
-    const icon = rate < 1.0 ? '🐢' : (rate > 2.0 ? '🚀' : '⚡');
-    toastEl.textContent = `${icon} ${formatSpeed(rate)} Speed`;
+    const symbol = rate < 1 ? 'turtle' : rate > 2 ? 'rocket' : 'bolt';
+    const [svg, label] = toastEl.children;
+    if (svg.getAttribute('data-symbol') !== symbol) {
+      svg.setAttribute('data-symbol', symbol);
+      svg.setAttribute('viewBox', SPEED_SYMBOLS[symbol].viewBox);
+      svg.children[0].setAttribute('d', SPEED_SYMBOLS[symbol].path);
+    }
+    label.textContent = `${formatSpeed(rate)} Speed`;
     toastEl.classList.add('visible');
 
     clearTimeout(toastTimeout);
@@ -260,7 +293,8 @@
     if (isKilled || window.CineGlowKilled) return;
     if (!checkContextOrTeardown()) return;
     const targetVideo = video || getMainVideo();
-    if (!targetVideo || targetVideo.playbackRate > 15) return;
+    if (!targetVideo || targetVideo.playbackRate > 15 ||
+        (!showToast && window.CineGlowAdBlock?.isAutomaticAdRate?.(targetVideo))) return;
 
     if (!showToast && (isPointerDownOnVideo || document.querySelector('.ytp-speedmaster-overlay, .ytp-speedmaster-label')) && targetVideo.playbackRate === 2.0 && preferredSpeed !== 2.0) {
       return;
@@ -368,6 +402,7 @@
     enforcedForVideoId = getCurrentVideoId();
 
     const video = getMainVideo();
+    if (video && isAdActive()) window.CineGlowAdBlock?.cancelRateRecovery?.(video);
     enforcePlaybackSpeed(video, true);
 
     if (updateStorage) {
@@ -644,6 +679,7 @@
       enforcedForVideoId = getCurrentVideoId();
       const v = getMainVideo();
       if (v) {
+        if (isAdActive()) window.CineGlowAdBlock?.cancelRateRecovery?.(v);
         isApplyingSpeed = true;
         try {
           v.playbackRate = rate;
@@ -807,7 +843,7 @@
 
   function handleVideoRateChange(video) {
     if (isKilled || !checkContextOrTeardown()) return;
-    if (video.playbackRate > 15) {
+    if (video.playbackRate > 15 || window.CineGlowAdBlock?.isAutomaticAdRate?.(video)) {
       lastAdEndTime = Date.now();
       return;
     }
@@ -922,7 +958,7 @@
       if (e.type === 'ratechange') confirmAdSpeed(target);
       else if (e.type === 'loadedmetadata') adSpeedIntent = null;
     }
-    if (target.playbackRate > 15) {
+    if (target.playbackRate > 15 || window.CineGlowAdBlock?.isAutomaticAdRate?.(target)) {
       lastAdEndTime = Date.now();
       return;
     }

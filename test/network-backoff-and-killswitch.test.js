@@ -6,6 +6,7 @@ const { test, describe, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { allowLookup } = require('./helpers/lookup-fixtures');
 const {
   setupMockEnvironment,
   MockVideoElement,
@@ -634,7 +635,7 @@ describe('Network Backoff & Emergency Kill-Switch Suite', () => {
     });
 
     test('rejects runtime messages from excluded YouTube subdomains and invalid SponsorBlock/Dislike inputs', async () => {
-      await env.chrome.storage.sync.set({ sponsorBlockEnabled: true });
+      await allowLookup(env.chrome, 'sponsorBlockEnabled');
       globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => [] });
       const bgCode = fs.readFileSync(path.join(__dirname, '../background/background.js'), 'utf8');
       new Function(bgCode)();

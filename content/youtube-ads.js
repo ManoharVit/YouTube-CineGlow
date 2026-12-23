@@ -1,4 +1,4 @@
-// YouTube specific ad blocking/skipping content script
+// YouTube ad filtering and playback fallback
 // Author: Giri Manohar Vemula (https://www.linkedin.com/in/manoharv511)
 (() => {
   'use strict';
@@ -32,13 +32,10 @@
   }
 
   function syncAdBlockStateToMainWorld() {
-    try {
-      const origin = window.location?.origin || 'https://www.youtube.com';
-      window.postMessage({
-        type: 'CINEGLOW_SET_ADBLOCK_STATE',
-        enabled: settings.adblockEnabled
-      }, origin);
-    } catch (_) {}
+    // Let the page install its filters in the same turn as the policy decision.
+    document.dispatchEvent(new CustomEvent('cineglow:ad-state', {
+      detail: settings.adblockEnabled
+    }));
   }
 
   function applyAdBlockClass() {
@@ -80,10 +77,10 @@
   function syncAdSettings() {
     if (isKilled || window.CineGlowKilled) return;
     settings.adblockEnabled = Boolean(settingsLoaded && userEnabled && !isAdBlockPolicyDisabled);
-    // Only mute confirmed ads until the normal idle-time player setup.
-    if (!playerReady) return checkAdState();
+    // Start filtering after policy checks, even before the idle-time player setup.
     applyAdBlockClass();
     syncAdBlockStateToMainWorld();
+    if (!playerReady) return checkAdState();
     if (settings.adblockEnabled) setupPopupObserver();
     else disconnectPopupObservers();
     checkAdState();
@@ -199,17 +196,14 @@
     }
   }
 
-  const SKIP_BUTTON_SELECTOR = [
-    '.ytp-ad-skip-button-modern',
-    '.ytp-ad-skip-button',
-    '.ytp-skip-ad-button',
-    '.ytp-ad-skip-button-slot button',
-    '[id^="skip-button:"] button',
-    '.ytp-ad-skip-button-container button'
-  ].join(', ');
-
   const PREROLL_BUDGET_MS = 20000;
   const boostedSources = new Set();
+  const attemptedAdRates = new Set();
+  const requestedPlayerSkip = new Set();
+  const attemptedSkips = new Set();
+  // Track actual controls across video replacements within one ad break.
+  let clickedSkipButtons = new WeakSet();
+  let countdownButton = null;
   let playedWatchId = null, remainingBoostMs = PREROLL_BUDGET_MS;
   const watchId = () => new URLSearchParams(window.location.search).get('v');
   const resetWatch = () => {
@@ -219,9 +213,14 @@
     remainingBoostMs = PREROLL_BUDGET_MS;
   };
   function onPlaying({ target }) {
-    if (window.location.pathname !== '/watch') return;
+    if (target?.tagName !== 'VIDEO') return;
     const player = getPlayerElement();
-    if (!isAdActive(player) && target === player?.querySelector('video.html5-main-video')) {
+    if (isAdActive(player)) {
+      // The player can gain its ad marker after loadedmetadata.
+      if (adPlayback?.video !== target || adPlayback.player !== player) onAdSource({ target });
+      return;
+    }
+    if (window.location.pathname === '/watch' && target === player?.querySelector('video.html5-main-video')) {
       playedWatchId = watchId();
     }
   }
@@ -231,73 +230,223 @@
     return player.querySelector('video.html5-main-video') || player.querySelector('video');
   }
 
-  const PREROLL_RATE = 4;
+  const AD_RATE = 16;
+  const FALLBACK_AD_RATE = 8;
+  const RATE_RECOVERY_MS = 250;
+  const SKIP_BUTTONS = [
+    'button.ytp-skip-ad-button',
+    'button.ytp-ad-skip-button-modern',
+    'button.ytp-ad-skip-button',
+    'button[id^="skip-button:"]',
+    '.ytp-ad-skip-button-slot button',
+    '.ytp-ad-skip-ad-slot button',
+    '.ytp-ad-skip-button-container button',
+    '[id^="skip-button:"] button'
+  ].join(', ');
 
-  function skipReady(player) {
-    return Array.from(player.querySelectorAll(SKIP_BUTTON_SELECTOR)).some(button => {
-      if (button.disabled || button.getAttribute('aria-disabled') === 'true') return false;
-      const { x, y, width, height } = button.getBoundingClientRect();
-      if (!width || !height) return false;
-      const style = getComputedStyle(button);
-      return style.visibility === 'visible' && Number(style.opacity) > 0 &&
-        button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-    });
+  // Ignore placeholders that YouTube has not made visible yet.
+  function hasPlayerLayout(element, player) {
+    if (element.closest('[hidden]')) return false;
+    let node = element;
+    while (node && node !== player) {
+      if (node.style.display === 'none' || node.style.visibility === 'hidden' || node.style.opacity === '0') return false;
+      node = node.parentElement;
+    }
+    if (node !== player) return false;
+    const rect = element.getClientRects()[0];
+    return Boolean(rect && rect.width > 0 && rect.height > 0);
   }
 
-  function watchSkip(state) {
-    const { player, video, media, rate } = state;
+  function hasActiveCountdown(interstitial) {
+    if (!interstitial) return false;
+    for (const countdown of interstitial.querySelectorAll('.ytp-timed-pie-countdown')) {
+      if (hasPlayerLayout(countdown, interstitial)) return true;
+    }
+    return false;
+  }
+
+  function findReadySkipButton(player) {
+    for (const button of player.querySelectorAll(SKIP_BUTTONS)) {
+      if (button.disabled || button.closest(
+        '[inert], [aria-disabled="true"], [aria-hidden="true"], .ytp-ad-overlay-close-button, .ytp-ad-preview-container'
+      )) continue;
+      const interstitial = button.closest('.ytp-video-interstitial-buttoned-centered-layout');
+      if (hasActiveCountdown(interstitial)) continue;
+      if (hasPlayerLayout(button, player)) return button;
+    }
+    return null;
+  }
+
+  function setFastAdRate(video, rate = AD_RATE) {
+    try {
+      video.playbackRate = rate;
+      return video.playbackRate === rate ? rate : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function tryCountdownSkip(state) {
+    if (!state || state !== adPlayback || countdownButton || !settings.adblockEnabled ||
+        isKilled || window.CineGlowKilled || document.hidden) return;
+    const { player, video, media } = state;
+    // A normal pause still has media. Only handle the post-ad interstitial.
+    if (!video.ended && !(video.paused && video.readyState === 0)) return;
+    if (media.signal.aborted || !video.muted || video.seeking ||
+        video.hasAttribute('data-cineglow-sponsor-ff') ||
+        !player.classList.contains('ad-showing') || currentAdVideo(player) !== video) return;
+
+    for (const button of player.querySelectorAll('button.ytp-skip-ad-button')) {
+      const panel = button.parentElement;
+      if (!panel?.matches('.ytp-video-interstitial-buttoned-centered-layout') ||
+          clickedSkipButtons.has(button) || button.disabled ||
+          button.closest('[inert], [aria-disabled="true"], [aria-hidden="true"], .ytp-ad-preview-container') ||
+          !hasActiveCountdown(panel) || !hasPlayerLayout(button, player)) continue;
+
+      // Mark before click because the player can synchronously replace the video.
+      countdownButton = button;
+      try { button.click(); } catch (_) {}
+      if (!media.signal.aborted && currentAdVideo(player) !== video) checkAdState();
+      return;
+    }
+  }
+
+  function watchAdSkip(state) {
+    const { player, video, media } = state;
     const { signal } = media;
-    const id = rate === null ? watchId() : null;
-    let requested = false, since = null, timer = null, changed = false;
+    const eligible = source => source && video.currentSrc === source &&
+      !signal.aborted && state === adPlayback && !attemptedSkips.has(source) &&
+      settings.adblockEnabled && !isKilled && !window.CineGlowKilled && !document.hidden &&
+      !video.paused && !video.ended && !video.seeking && video.readyState >= 2 && video.muted &&
+      !video.hasAttribute('data-cineglow-sponsor-ff') &&
+      player.classList.contains('ad-showing') && currentAdVideo(player) === video;
+
+    function trySkip(progress = false) {
+      const source = video.currentSrc;
+      if (!eligible(source)) return;
+      // DOM churn must not spend the fallback while the player is handling Skip.
+      if (requestedPlayerSkip.has(source) && !progress) return;
+      const button = findReadySkipButton(player);
+      if (!button || button === countdownButton) return;
+
+      if (!requestedPlayerSkip.has(source)) {
+        requestedPlayerSkip.add(source);
+        const request = new Event('cineglow:try-ad-skip', { bubbles: true, cancelable: true });
+        video.dispatchEvent(request);
+        if (!signal.aborted && currentAdVideo(player) !== video) checkAdState();
+        // A missing or throwing API needs no extra playback tick. Revalidate
+        // because the player may have changed the source or replaced the button.
+        if (request.defaultPrevented || !eligible(source) ||
+            button === countdownButton || findReadySkipButton(player) !== button) return;
+      }
+
+      attemptedSkips.add(source);
+      clickedSkipButtons.add(button);
+      try { button.click(); } catch (_) {}
+      if (!signal.aborted && currentAdVideo(player) !== video) checkAdState();
+    }
+
+    state.trySkip = trySkip;
+    video.addEventListener('playing', () => trySkip(), { signal });
+    video.addEventListener('timeupdate', () => trySkip(true), { signal });
+    trySkip();
+  }
+
+  function applyFastRate(state, recovery = false) {
+    const { video, player } = state;
+    state.rateSource = video.currentSrc;
+    state.appliedRate = recovery ? 0 : setFastAdRate(video);
+    if (!state.appliedRate && video.playbackRate === 1 && !state.manualSpeed &&
+        !state.media.signal.aborted && video.currentSrc === state.rateSource &&
+        !document.hidden && video.muted && !video.paused && !video.ended && !video.seeking &&
+        video.readyState >= 2 && !video.hasAttribute('data-cineglow-sponsor-ff') &&
+        player.classList.contains('ad-showing') && currentAdVideo(player) === video) {
+      state.appliedRate = setFastAdRate(video, FALLBACK_AD_RATE);
+    }
+  }
+
+  function watchAdRate(state) {
+    const { player, video, media, rate } = state;
+    const preroll = rate === null;
+    const id = watchId();
+    if (preroll && !id) return;
+    const { signal } = media;
+    let timer = null, recovery = null;
     let boostStart = 0;
     const stop = () => {
-      since = null;
+      recovery = null;
       if (timer === null) return;
       clearTimeout(timer);
       timer = null;
       remainingBoostMs = Math.max(0, remainingBoostMs - (performance.now() - boostStart));
-      state.boosting = false;
-      if (video.playbackRate === PREROLL_RATE && !video.hasAttribute('data-cineglow-sponsor-ff')) {
+      const applied = state.appliedRate;
+      state.appliedRate = 0;
+      if (video.playbackRate === applied && !video.hasAttribute('data-cineglow-sponsor-ff')) {
         try { video.playbackRate = 1; } catch (_) {}
       }
     };
     signal.addEventListener('abort', stop, { once: true });
     document.addEventListener('visibilitychange', stop, { signal });
-    for (const type of ['pause', 'ended', 'emptied']) video.addEventListener(type, stop, { signal });
-    video.addEventListener('loadedmetadata', () => { stop(); requested = false; }, { signal });
-    video.addEventListener('ratechange', () => {
-      if (state.boosting && video.playbackRate === PREROLL_RATE) return;
-      if (video.playbackRate !== 1) changed = true;
+    for (const type of ['pause', 'seeking', 'ended', 'emptied']) {
+      video.addEventListener(type, stop, { signal });
+    }
+
+    const canBoost = () => watchId() === id && !document.hidden && !video.paused &&
+      !video.ended && !video.seeking && video.readyState >= 2 && video.muted &&
+      Number.isFinite(video.currentTime) && video.currentTime >= 0 &&
+      Number.isFinite(video.duration) && video.currentTime < video.duration &&
+      player.classList.contains('ad-showing') && !video.hasAttribute('data-cineglow-sponsor-ff') &&
+      currentAdVideo(player) === video;
+
+    video.addEventListener('loadedmetadata', () => {
+      // Repeated metadata must not end a live boost or restart its deadline.
+      // A pending recovery, a new source or a transition still cancels it.
+      if (timer !== null && !state.manualSpeed && video.currentSrc === state.rateSource &&
+          video.playbackRate === state.appliedRate && canBoost()) return;
       stop();
     }, { signal });
-
-    video.addEventListener('timeupdate', () => {
-      const source = video.currentSrc;
-      const eligible = id && !changed && source && remainingBoostMs > 0 &&
-        boostedSources.size < 2 && !boostedSources.has(source);
-      if (requested && !eligible) return;
-      if (document.hidden || video.paused || video.ended || video.readyState < 2 ||
-          video.hasAttribute('data-cineglow-sponsor-ff') || currentAdVideo(player) !== video ||
-          !skipReady(player)) {
-        since = null;
-        return;
+    video.addEventListener('ratechange', () => {
+      if (video.playbackRate === state.appliedRate) return;
+      if (video.playbackRate !== 1) state.manualSpeed = true;
+      const canRecover = state.appliedRate === AD_RATE && !state.manualSpeed &&
+        video.currentSrc && video.currentSrc === state.rateSource &&
+        !document.hidden && !video.paused && !video.ended && !video.seeking &&
+        video.muted && !video.hasAttribute('data-cineglow-sponsor-ff') &&
+        player.classList.contains('ad-showing') && currentAdVideo(player) === video;
+      if (!state.appliedRate && !state.manualSpeed) return;
+      stop();
+      state.appliedRate = 0;
+      if (canRecover) {
+        recovery = { source: video.currentSrc, time: video.currentTime, at: performance.now() };
       }
-      if (!requested) {
-        requested = true;
-        window.postMessage({ type: 'CINEGLOW_FORCE_SKIP_AD' }, window.location.origin);
-      }
-      if (!eligible || watchId() !== id || video.playbackRate !== 1) return;
-      since ??= performance.now();
-      if (performance.now() - since < 1000 || video.currentTime < 6 ||
-          !Number.isFinite(video.duration) || video.duration - video.currentTime < 3) return;
-      boostedSources.add(source);
-      try {
-        video.playbackRate = PREROLL_RATE;
-        state.boosting = true;
-        boostStart = performance.now();
-        timer = setTimeout(stop, remainingBoostMs);
-      } catch (_) {}
     }, { signal });
+
+    const tryBoost = () => {
+      if (state.appliedRate || state.manualSpeed || (!preroll && !recovery)) return;
+      const source = video.currentSrc;
+      if (recovery && recovery.source !== source) recovery = null;
+      if (!source || video.playbackRate !== 1 || (preroll && remainingBoostMs <= 0) || !canBoost()) return;
+
+      if (recovery) {
+        // A reset is recoverable only on further progress of this same ad.
+        if (video.currentTime <= recovery.time || performance.now() - recovery.at < RATE_RECOVERY_MS) return;
+        recovery = null;
+        applyFastRate(state, true);
+      } else {
+        if (!preroll || boostedSources.has(source)) return;
+        boostedSources.add(source);
+        applyFastRate(state);
+      }
+      if (!preroll || !state.appliedRate) return;
+      boostStart = performance.now();
+      timer = setTimeout(stop, remainingBoostMs);
+    };
+    video.addEventListener('playing', tryBoost, { signal });
+    video.addEventListener('timeupdate', tryBoost, { signal });
+    if (preroll) {
+      state.tryBoost = tryBoost;
+      tryBoost();
+    }
   }
 
   function onAdSource({ target }) {
@@ -319,7 +468,8 @@
 
     const video = currentAdVideo(player);
     if (adPlayback && (video !== adPlayback.video || player !== adPlayback.player)) {
-      restoreFallbackState();
+      // Replacing the media element can keep the same ad and Skip button.
+      restoreFallbackState(player);
     }
     if (!video || video.hasAttribute('data-cineglow-sponsor-ff')) return;
     if (adPlayback) {
@@ -327,18 +477,35 @@
       return;
     }
 
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver(records => {
+      if (adPlayback?.observer !== observer) return;
       if (!isAdActive(player) || !player.contains(video) || player !== getPlayerElement()) {
         checkAdState();
+        return;
       }
+      if (!adPlayback.started) return;
+      if (adPlayback.rate !== null && adPlayback.appliedRate === undefined &&
+          video.playbackRate === adPlayback.rate && player.classList.contains('ad-showing')) {
+        // A midroll can start with only the transition marker.
+        applyAdRate(adPlayback);
+      }
+      const state = adPlayback;
+      if (records.some(record => record.target === player && record.attributeName === 'class')) {
+        state.tryBoost?.();
+      }
+      state.trySkip();
+      tryCountdownSkip(state);
     });
     const media = new AbortController();
     const { signal } = media;
-    // Watch prerolls can finish at 16x before YouTube makes the content available.
+    // Watch prerolls share a bounded budget. Other ads restore the user's original rate.
     const accelerate = window.location.pathname !== '/watch' || (playedWatchId && playedWatchId === watchId());
     const rate = accelerate ? video.playbackRate : null;
     adPlayback = { player, video, observer, media, muted: video.muted, rate };
-    observer.observe(player, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
+    observer.observe(player, {
+      attributes: true, childList: true, subtree: true,
+      attributeFilter: ['class', 'disabled', 'aria-disabled', 'aria-hidden', 'hidden', 'inert']
+    });
     // YouTube can replace the source without ending the ad break.
     const onSourcePlaying = () => {
       if (isKilled || window.CineGlowKilled || !settings.adblockEnabled ||
@@ -346,7 +513,7 @@
         return restoreFallbackState();
       }
       muteAd(video);
-      if (adPlayback.started) applyAdRate(video);
+      if (adPlayback.started) applyAdRate(adPlayback);
     };
     video.addEventListener('loadedmetadata', () => {
       video.addEventListener('playing', onSourcePlaying, { once: true, signal });
@@ -355,13 +522,21 @@
       if (!video.muted) video.removeAttribute('data-cineglow-ad-muted');
     }, { signal });
     muteAd(video);
-    if (playerReady) startAdControls(adPlayback);
+    if (playerReady || rate === null) startAdControls(adPlayback);
   }
 
   function startAdControls(state) {
     state.started = true;
-    watchSkip(state);
-    applyAdRate(state.video);
+    watchAdRate(state);
+    applyAdRate(state);
+    watchAdSkip(state);
+    if (state.media.signal.aborted) return;
+    // An empty media element may never emit another timeupdate.
+    const checkCountdown = () => tryCountdownSkip(state);
+    for (const type of ['ended', 'emptied', 'pause']) {
+      state.video.addEventListener(type, checkCountdown, { signal: state.media.signal });
+    }
+    checkCountdown();
   }
 
   function muteAd(video) {
@@ -371,22 +546,37 @@
     }
   }
 
-  function applyAdRate(video) {
-    if (adPlayback.rate !== null) {
-      try { video.playbackRate = 16; } catch (_) {}
+  function applyAdRate(state) {
+    const { player, video } = state;
+    if (state.rate !== null && !state.manualSpeed && player.classList.contains('ad-showing') && video.muted &&
+        video.playbackRate !== state.appliedRate && !video.hasAttribute('data-cineglow-sponsor-ff') &&
+        currentAdVideo(player) === video) {
+      // Repeated metadata for the same midroll must not restart the 16×/8× sequence.
+      if (video.currentSrc) {
+        if (attemptedAdRates.has(video.currentSrc)) return;
+        attemptedAdRates.add(video.currentSrc);
+      }
+      applyFastRate(state);
     }
   }
 
-  function restoreFallbackState() {
+  function restoreFallbackState(continuingPlayer) {
+    if (!continuingPlayer || continuingPlayer !== adPlayback?.player) {
+      attemptedAdRates.clear();
+      requestedPlayerSkip.clear();
+      attemptedSkips.clear();
+      clickedSkipButtons = new WeakSet();
+      countdownButton = null;
+    }
     if (!adPlayback) return;
-    const { video, observer, media, muted, rate } = adPlayback;
+    const { video, observer, media, muted, rate, appliedRate } = adPlayback;
     adPlayback = null;
     observer.disconnect();
     media.abort();
     video.removeAttribute('data-cineglow-ad-muted');
     if (video.hasAttribute('data-cineglow-sponsor-ff')) return;
     if (!muted && video.muted) video.muted = false;
-    if (rate !== null && video.playbackRate === 16) {
+    if (appliedRate && video.playbackRate === appliedRate) {
       try { video.playbackRate = rate ?? 1; } catch (_) {}
     }
   }
@@ -510,7 +700,11 @@
     settings,
     attachPlayer,
     isAdBlockPolicyDisabled: () => isAdBlockPolicyDisabled,
-    isPrerollBoost: video => adPlayback?.video === video && adPlayback?.boosting && video.playbackRate === PREROLL_RATE,
+    isAutomaticAdRate: video => adPlayback?.video === video && Boolean(adPlayback?.appliedRate) &&
+      video.playbackRate === adPlayback.appliedRate,
+    cancelRateRecovery(video) {
+      if (adPlayback?.video === video) adPlayback.manualSpeed = true;
+    },
     isAdActive,
     skipVideoAds: fallbackSkipAd,
     checkAdState,

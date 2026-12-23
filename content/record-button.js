@@ -37,7 +37,12 @@
   let canvasPipelineCleanup = null;
   let audioTapCleanup = null;
   let recordedChunks = [];
-  let recordingStartTime = 0;
+  let recordingStartTime = null;
+  let pausedAt = null;
+  let pausedMs = 0;
+  let stoppedAt = null;
+  let saving = false;
+  let setFrameCapturePaused = null;
   let timerInterval = 0;
   let activeStream = null;
   let activeRecordedMimeType = '';
@@ -142,7 +147,6 @@
       if ('DisableRecording' in changes) {
         isRecordingDisabled = changes.DisableRecording.newValue === true;
         if (isRecordingDisabled) {
-          if (mediaRecorder?.state === 'recording') stopRecording();
           removeExistingButton();
         } else if (window.CineGlowPlayer) {
           injectRecordButton(window.CineGlowPlayer);
@@ -159,9 +163,7 @@
   chrome.storage?.onChanged?.addListener(handleStorageChange);
 
   function removeExistingButton() {
-    if (mediaRecorder?.state === 'recording') {
-      stopRecording();
-    }
+    if (hasSession()) stopRecording();
     closeRecMenu();
     document.querySelectorAll(`.cineglow-record-wrapper, .${RECORD_BUTTON_CLASS}`).forEach((el) => el.remove());
     currentButton = null;
@@ -181,20 +183,46 @@
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   }
 
-  function renderBadgeLabel(badge, text, withChevron) {
-    if (!badge) return;
-    badge.textContent = text;
-    if (withChevron) {
-      const chev = document.createElement('span');
-      chev.className = 'cineglow-rec-chevron';
-      chev.textContent = '▾';
-      badge.appendChild(chev);
+  function hasSession() {
+    return mediaRecorder?.state === 'recording' || mediaRecorder?.state === 'paused';
+  }
+
+  function recordedMs() {
+    if (recordingStartTime === null) return 0;
+    const end = pausedAt ?? stoppedAt ?? Date.now();
+    return Math.max(0, end - recordingStartTime - pausedMs);
+  }
+
+  function refreshRecordingControls() {
+    updateButtonVisuals();
+    updateHUD(Math.floor(recordedMs() / 1000));
+  }
+
+  function toggleRecordingPause() {
+    if (!hasSession() || saving || isKilled) return;
+    const pause = mediaRecorder.state === 'recording';
+    try {
+      if (pause) mediaRecorder.pause();
+      else mediaRecorder.resume();
+    } catch (_) {
+      const player = window.CineGlowPlayer?.player || document.getElementById('movie_player');
+      showToast(pause ? 'Could not pause recording.' : 'Could not resume recording.', player);
+      return;
     }
+    if (pause) {
+      pausedAt = Date.now();
+    } else {
+      pausedMs += Date.now() - pausedAt;
+      pausedAt = null;
+    }
+    setFrameCapturePaused?.(pause);
+    refreshRecordingControls();
   }
 
   function updateButtonVisuals() {
     if (!currentButton) return;
-    const isRecording = mediaRecorder?.state === 'recording';
+    const isRecording = hasSession() || saving;
+    currentButton.disabled = saving;
     const badge = currentButton.querySelector('.cineglow-record-badge');
     const svgPath = currentButton.querySelector('.cineglow-rec-svg-path');
     const rectIcon = currentButton.querySelector('.cineglow-rec-stop-rect');
@@ -206,15 +234,46 @@
       if (rectIcon) rectIcon.style.display = 'block';
       const activeFmt = (activeRecordingFormat || currentFormat).toUpperCase();
       const activeFps = activeRecordingFps || currentFps;
-      currentButton.title = `Recording ${activeFmt} (${activeFps} FPS)... Click to stop & save`;
+      const status = pausedAt !== null ? 'Paused' : 'Recording';
+      currentButton.title = saving ? 'Saving recording…'
+        : `${status} · ${activeFmt} (${activeFps} FPS) · Stop & save`;
+      currentButton.setAttribute('aria-label', currentButton.title);
+      if (badge) {
+        badge.textContent = saving ? '…' : formatTime(Math.floor(recordedMs() / 1000));
+      }
     } else {
       if (svgPath) svgPath.style.display = 'block';
       if (rectIcon) rectIcon.style.display = 'none';
       const cfg = FORMAT_CONFIGS[currentFormat] || FORMAT_CONFIGS.mkv;
-      renderBadgeLabel(badge, cfg.badge, true);
-      if (badge) badge.title = 'Click badge to change format & FPS';
-      currentButton.title = `Record Video (${currentFormat.toUpperCase()} • ${currentFps} FPS)\nClick icon to record • Click [${cfg.badge} ▾] or ⚙ Options for format settings`;
+      if (badge) badge.textContent = cfg.badge;
+      currentButton.setAttribute('aria-label', 'Start recording');
+      currentButton.title = `Start recording (${currentFormat.toUpperCase()} • ${currentFps} FPS)\nUse Options to change the format or frame rate.`;
     }
+  }
+
+  function isolateRecordingKeys(event) {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    event.stopPropagation();
+    if (event.repeat) event.preventDefault();
+  }
+
+  function recordingControl(className, label, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    button.textContent = label;
+    // Native buttons handle Enter and Space. Keep player shortcuts and clicks out.
+    button.addEventListener('keydown', isolateRecordingKeys);
+    button.addEventListener('keyup', isolateRecordingKeys);
+    for (const type of ['pointerdown', 'mousedown', 'dblclick']) {
+      button.addEventListener(type, (event) => event.stopPropagation());
+    }
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (saving || event.detail > 1) return;
+      action();
+    });
+    return button;
   }
 
   function updateHUD(elapsedSec) {
@@ -250,6 +309,9 @@
             z-index: 70 !important;
             pointer-events: none !important;
             display: block !important;
+            container-type: inline-size;
+            width: min(390px, calc(100% - 32px));
+            text-align: right;
           }
           .cineglow-rec-hud {
             position: relative;
@@ -257,8 +319,12 @@
             backdrop-filter: blur(12px);
             -webkit-backdrop-filter: blur(12px);
             border: 1px solid rgba(239, 68, 68, 0.45);
-            padding: 6px 14px;
-            border-radius: 20px;
+            max-width: 100%;
+            box-sizing: border-box;
+            flex-wrap: wrap;
+            justify-content: center;
+            padding: 6px 7px 6px 12px;
+            border-radius: 13px;
             display: inline-flex;
             align-items: center;
             gap: 8px;
@@ -295,17 +361,61 @@
           }
           .cineglow-rec-badge-tag {
             font-family: 'YouTube Sans', 'Roboto', -apple-system, BlinkMacSystemFont, sans-serif;
-            font-size: 11px;
+            font-size: 9px;
             font-weight: 700;
             color: rgba(255, 255, 255, 0.85);
-            background: rgba(255, 255, 255, 0.14);
-            padding: 2px 7px;
-            border-radius: 10px;
-            margin-left: 4px;
-            letter-spacing: 0.2px;
             white-space: nowrap;
-            display: inline-block;
+            grid-area: 2 / 2;
           }
+          .cineglow-rec-hud[data-paused] {
+            display: inline-grid !important;
+            grid-template-columns: auto 1fr auto auto;
+            grid-template-rows: auto auto;
+            row-gap: 1px !important;
+            text-align: left;
+          }
+          .cineglow-rec-dot { grid-area: 1 / 1; }
+          .cineglow-rec-hud-text { grid-area: 1 / 2; font-variant-numeric: tabular-nums; }
+          .cineglow-rec-pause { grid-area: 1 / 3 / 3 / 4; }
+          .cineglow-rec-stop { grid-area: 1 / 4 / 3 / 5; }
+          @container (max-width: 355px) {
+            .cineglow-rec-hud[data-paused] { grid-template-columns: 1fr 1fr; row-gap: 6px !important; }
+            .cineglow-rec-dot { display: none; }
+            .cineglow-rec-hud-text { grid-area: 1 / 1; }
+            .cineglow-rec-badge-tag { grid-area: 1 / 2; }
+            .cineglow-rec-pause { grid-area: 2 / 1; }
+            .cineglow-rec-stop { grid-area: 2 / 2; }
+          }
+          .cineglow-rec-hud[data-paused="true"] { border-color: #d8a254; }
+          .cineglow-rec-hud[data-paused="true"] .cineglow-rec-hud-text { color: #ffd084; }
+          .cineglow-rec-hud[data-paused="true"] .cineglow-rec-dot { animation: none; }
+          .cineglow-rec-hud button {
+            pointer-events: auto;
+            cursor: pointer;
+            border: none;
+            border-radius: 8px;
+            padding: 9px 10px;
+            font: 600 12px/16px 'YouTube Sans', 'Roboto', system-ui, sans-serif;
+            background: #393941;
+            color: #fff;
+            white-space: nowrap;
+          }
+          .cineglow-rec-hud button::before {
+            content: '';
+            display: inline-block;
+            box-sizing: border-box;
+            width: 10px;
+            height: 10px;
+            margin-right: 7px;
+            background: currentColor;
+          }
+          .cineglow-rec-hud .cineglow-rec-pause { min-width: 86px; }
+          .cineglow-rec-pause::before { clip-path: polygon(0 0,35% 0,35% 100%,65% 100%,65% 0,100% 0,100% 100%,0 100%); }
+          [data-paused="true"] .cineglow-rec-pause::before { clip-path: polygon(0 0,100% 50%,0 100%); }
+          .cineglow-rec-hud .cineglow-rec-stop { background: #762e39; }
+          .cineglow-rec-hud button:hover { filter: brightness(1.25); }
+          .cineglow-rec-hud button:focus-visible { outline: 2px solid #8ecfff; outline-offset: 2px; }
+          .cineglow-rec-hud button:disabled { cursor: wait; opacity: 0.65; }
           .cineglow-rec-saved-text {
             font-family: 'YouTube Sans', 'Roboto', -apple-system, BlinkMacSystemFont, sans-serif;
             font-size: 13px;
@@ -332,41 +442,46 @@
         }
       }
     }
-    if (hudEl) {
-      const fmt = (activeRecordingFormat || currentFormat).toUpperCase();
-      const fps = activeRecordingFps || currentFps;
-      const audioLabel = activeStream?.getAudioTracks().length > 0 ? 'AUDIO' : 'NO AUDIO';
-
-      hudEl.textContent = '';
+    if (!hudEl) return;
+    if (!hudEl.querySelector('.cineglow-rec-hud-text')) {
       const dot = document.createElement('span');
       dot.className = 'cineglow-rec-dot';
-      dot.style.display = 'inline-block';
       dot.style.width = '9px';
       dot.style.height = '9px';
-      dot.style.borderRadius = '50%';
-      dot.style.background = '#ef4444';
-      dot.style.boxShadow = '0 0 8px #ef4444';
-      dot.style.flexShrink = '0';
-
       const recText = document.createElement('span');
       recText.className = 'cineglow-rec-hud-text';
-      recText.textContent = `REC ${formatTime(elapsedSec)}`;
-
       const tag = document.createElement('span');
       tag.className = 'cineglow-rec-badge-tag';
-      tag.style.display = 'inline-block';
       tag.style.marginLeft = '4px';
-      tag.textContent = `${fmt} • ${fps} FPS • ${audioLabel}`;
-
       hudEl.appendChild(dot);
       hudEl.appendChild(recText);
       hudEl.appendChild(tag);
+      hudEl.appendChild(recordingControl('cineglow-rec-pause', 'Pause', toggleRecordingPause));
+      hudEl.appendChild(recordingControl('cineglow-rec-stop', 'Stop & save', stopRecording));
     }
+
+    const paused = pausedAt !== null;
+    const fmt = (activeRecordingFormat || currentFormat).toUpperCase();
+    const fps = activeRecordingFps || currentFps;
+    const audio = activeStream?.getAudioTracks().length > 0 ? 'AUDIO' : 'NO AUDIO';
+    hudEl.setAttribute('data-paused', String(paused));
+    const dot = hudEl.querySelector('.cineglow-rec-dot');
+    dot.style.background = paused ? '#ffc76b' : '#ef4444';
+    dot.style.boxShadow = paused ? 'none' : '0 0 8px #ef4444';
+    hudEl.querySelector('.cineglow-rec-hud-text').textContent = saving
+      ? 'Saving…' : `${paused ? 'Paused' : 'REC'} ${formatTime(elapsedSec)}`;
+    hudEl.querySelector('.cineglow-rec-badge-tag').textContent = `${fmt} • ${fps} FPS • ${audio}`;
+    const pause = hudEl.querySelector('.cineglow-rec-pause');
+    const label = paused ? 'Resume' : 'Pause';
+    if (pause.textContent !== label) pause.textContent = label;
+    pause.disabled = saving;
+    hudEl.querySelector('.cineglow-rec-stop').disabled = saving;
   }
 
   function hideHUD(savedMsg) {
     if (!hudEl) return;
     if (savedMsg) {
+      hudEl.removeAttribute('data-paused');
       hudEl.textContent = '';
       const savedSpan = document.createElement('span');
       savedSpan.className = 'cineglow-rec-saved-text';
@@ -419,7 +534,7 @@
   }
 
   function openRecMenu(anchorBtn, player) {
-    if (isKilled || window.CineGlowKilled) return;
+    if (isKilled || window.CineGlowKilled || hasSession() || saving) return;
     if (activeMenu) {
       closeRecMenu();
       return;
@@ -724,7 +839,9 @@
       removeExistingButton();
       return;
     }
-    if (mediaRecorder?.state === 'recording') return;
+    if (hasSession() || saving || !video) return;
+    closeRecMenu();
+    hideHUD(null);
 
     const maxW = 1920;
     const maxH = 1080;
@@ -777,6 +894,7 @@
     pushCanvasFrame(performance.now());
 
     let isDrawing = true;
+    let capturePaused = false;
     let rvfcHandle = null;
     let rafHandle = null;
 
@@ -792,7 +910,7 @@
     }
 
     function renderFrame(now = performance.now()) {
-      if (!isDrawing) return;
+      if (!isDrawing || capturePaused) return;
       cancelPendingFrame();
       if (video.readyState >= 2 && !video.paused) {
         pushCanvasFrame(now);
@@ -814,13 +932,20 @@
       if (isDrawing && !rvfcHandle && !rafHandle) renderFrame();
     }, { passive: true, signal: pipeAc.signal });
     video.addEventListener('seeked', () => {
-      if (isDrawing && video.readyState >= 2) {
+      if (isDrawing && !capturePaused && video.readyState >= 2) {
         lastFrameSentAt = 0;
         pushCanvasFrame(performance.now());
       }
     }, { passive: true, signal: pipeAc.signal });
 
+    setFrameCapturePaused = (paused) => {
+      capturePaused = paused;
+      if (paused) cancelPendingFrame();
+      else renderFrame();
+    };
+
     canvasPipelineCleanup = () => {
+      setFrameCapturePaused = null;
       isDrawing = false;
       pipeAc.abort();
       cancelPendingFrame();
@@ -981,11 +1106,20 @@
       }
     };
 
-    mediaRecorder.onstop = () => {
-      finalizeRecording().catch((err) => {
+    mediaRecorder.onstop = async () => {
+      if (isKilled) return;
+      saving = true;
+      stoppedAt ??= Date.now();
+      try {
+        await finalizeRecording();
+      } catch (err) {
         console.error('[CineGlow Record] Failed to finalize recording:', err);
         hideHUD(null);
-      });
+      } finally {
+        mediaRecorder = null;
+        saving = false;
+        updateButtonVisuals();
+      }
     };
 
     try {
@@ -1000,12 +1134,15 @@
       return;
     }
     recordingStartTime = Date.now();
-    updateButtonVisuals();
-    updateHUD(0);
+    pausedAt = null;
+    pausedMs = 0;
+    stoppedAt = null;
+    refreshRecordingControls();
 
     clearInterval(timerInterval);
     timerInterval = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - recordingStartTime) / 1000);
+      if (pausedAt !== null || saving) return;
+      const elapsed = Math.floor(recordedMs() / 1000);
       const badge = currentButton?.querySelector('.cineglow-record-badge');
       if (badge) badge.textContent = formatTime(elapsed);
       updateHUD(elapsed);
@@ -1019,20 +1156,29 @@
   }
 
   function stopRecording() {
-    if (timerInterval) {
-      clearInterval(timerInterval);
-      timerInterval = 0;
-    }
-    if (canvasPipelineCleanup) {
-      canvasPipelineCleanup();
-      canvasPipelineCleanup = null;
-    }
-    cleanupAudioTap();
-    if (!mediaRecorder || mediaRecorder.state === 'inactive') return;
+    if (!hasSession() || saving) return;
+    // The final data and stop events are asynchronous. Keep this clip reserved
+    // until export is complete, even after MediaRecorder becomes inactive.
+    saving = true;
+    stoppedAt = Date.now();
     try {
       mediaRecorder.stop();
-    } catch (_) {}
+    } catch (_) {
+      saving = false;
+      stoppedAt = null;
+      const player = window.CineGlowPlayer?.player || document.getElementById('movie_player');
+      showToast('Could not stop recording. Try again.', player);
+      return;
+    }
+    clearInterval(timerInterval);
+    timerInterval = 0;
+    canvasPipelineCleanup?.();
+    canvasPipelineCleanup = null;
+    cleanupAudioTap();
     updateButtonVisuals();
+    if (hudEl && !hudEl.querySelector('.cineglow-rec-saved-text')) {
+      updateHUD(Math.floor(recordedMs() / 1000));
+    }
   }
 
   async function finalizeRecording() {
@@ -1062,7 +1208,7 @@
         activeRecordedMimeType = effectiveMime;
       }
 
-      const durationMs = Math.max(500, Date.now() - recordingStartTime);
+      const durationMs = Math.max(500, recordedMs());
       const durationSec = Math.round(durationMs / 1000);
       const ext = deriveContainerExtension(activeRecordedMimeType, activeRecordingFormat);
 
@@ -1074,6 +1220,7 @@
             ext
           );
       recordedChunks = [];
+      if (isKilled || window.CineGlowKilled) return;
 
       const sizeMB = (finalBlob.size / (1024 * 1024)).toFixed(1);
       const filename = getRecordingFilename(document.title || 'YouTube', durationSec, ext);
@@ -1138,7 +1285,9 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `ytp-button ${RECORD_BUTTON_CLASS}`;
-    btn.setAttribute('aria-label', 'Record Video Clip');
+    btn.setAttribute('aria-label', 'Start recording');
+    btn.addEventListener('keydown', isolateRecordingKeys, { signal });
+    btn.addEventListener('keyup', isolateRecordingKeys, { signal });
 
     const inner = document.createElement('div');
     inner.className = 'cineglow-record-inner';
@@ -1167,17 +1316,8 @@
     rectEl.style.display = 'none';
     svgElem.appendChild(rectEl);
 
-    const cfg = FORMAT_CONFIGS[currentFormat] || FORMAT_CONFIGS.mkv;
     const badge = document.createElement('span');
     badge.className = 'cineglow-record-badge';
-    renderBadgeLabel(badge, cfg.badge, true);
-    badge.title = 'Click badge to change format & FPS';
-
-    badge.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openRecMenu(btn, player);
-    }, { signal });
 
     inner.appendChild(svgElem);
     inner.appendChild(badge);
@@ -1208,61 +1348,22 @@
     wrapper.appendChild(btn);
     wrapper.appendChild(gearBtn);
 
-    let longPressTimer = null;
-    let isLongPress = false;
-
-    btn.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      e.stopPropagation();
-      isLongPress = false;
-      longPressTimer = setTimeout(() => {
-        isLongPress = true;
-        openRecMenu(btn, player);
-      }, 420);
-    }, { signal });
-
-    const clearLongPress = () => {
-      if (longPressTimer) {
-        clearTimeout(longPressTimer);
-        longPressTimer = null;
-      }
-    };
-
-    signal.addEventListener('abort', clearLongPress, { once: true });
-
-    btn.addEventListener('pointerup', clearLongPress, { signal });
-    btn.addEventListener('pointerleave', clearLongPress, { signal });
-    btn.addEventListener('pointercancel', clearLongPress, { signal });
-
+    // The whole camera, including its format or timer label, has one action.
+    btn.addEventListener('pointerdown', (e) => e.stopPropagation(), { signal });
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-
-      if (isLongPress) {
-        isLongPress = false;
+      if (saving || e.detail > 1) return;
+      if (hasSession()) {
+        stopRecording();
         return;
       }
-
-      const video = window.CineGlowPlayer?.video || document.querySelector('video');
-      if (!video) return;
-
-      if (mediaRecorder?.state === 'recording') {
-        stopRecording();
-      } else {
-        startRecording(video);
-      }
+      startRecording(window.CineGlowPlayer?.video || document.querySelector('video'));
     }, { signal });
 
     btn.addEventListener('dblclick', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      openRecMenu(btn, player);
-    }, { signal });
-
-    btn.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openRecMenu(btn, player);
     }, { signal });
 
     const pipBtn = toolbar.querySelector('.cineglow-pip-button');
@@ -1285,6 +1386,9 @@
     getRecordingFilename,
     startRecording,
     stopRecording,
+    toggleRecordingPause,
+    isPaused: () => mediaRecorder?.state === 'paused',
+    recordedMs,
     finalizeRecording,
     fixDurationAndFormat,
     getActiveRecordingFormat: () => activeRecordingFormat,
@@ -1330,11 +1434,11 @@
       activeStream = null;
     }
 
-    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    if (mediaRecorder) {
       try {
         mediaRecorder.ondataavailable = null;
         mediaRecorder.onstop = null;
-        mediaRecorder.stop();
+        if (mediaRecorder.state !== 'inactive') mediaRecorder.stop();
       } catch (_) {}
       mediaRecorder = null;
     }

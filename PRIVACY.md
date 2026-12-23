@@ -1,47 +1,43 @@
-# Privacy policy: CineGlow Pro for YouTube
+# CineGlow Pro for YouTube privacy policy
 
-Applies to version 3.1.0
+This policy covers versions 3.0.0, 3.0.1 and 3.1.0. Check the version in the CineGlow popup. Giri Manohar Vemula develops CineGlow.
 
-CineGlow Pro for YouTube is developed by Giri Manohar Vemula. This policy describes the extension's storage, media processing, and external network requests.
+## What happens on your device
 
-## Information saved by the extension
+CineGlow reads the YouTube page and player to provide lighting, playback controls, filters and layout options. It samples video frames in memory for ambient lighting and processes playback audio in your browser. Hide AI Videos reads YouTube’s disclosure badges and player metadata. The ad blocker uses bundled network rules and local player checks.
 
-CineGlow saves your preferences — including lighting levels, audio settings, quality preferences, playback speed, SponsorBlock options, and tool toggles — through `chrome.storage.sync`. Chrome may sync these values across your signed-in devices when sync is enabled; they are not restricted to storage on one computer. When deployed in a managed Chrome Enterprise environment, administrator policies declared in `managed-schema.json` may override selected preferences via `chrome.storage.managed`.
+If you take a screenshot or record a clip, CineGlow saves a file to your computer. The recorder captures the video element and available playback audio. In 3.1.0, pausing the recording leaves YouTube playing and excludes that interval from the clip. It does not record your desktop or use your microphone. Uninstalling CineGlow leaves these files on your computer. You can delete them yourself.
 
-If you enable **Restore Annotations**, downloaded annotation XML is cached in `chrome.storage.local` keyed by YouTube video ID. Local UI and emergency kill-switch state (such as `auraKillSwitchActive`) is also stored in `chrome.storage.local`. YouTube may save a quality selected through its player API, including Auto when the lock is released.
+CineGlow does not maintain a browsing-history log or use developer-run analytics, advertising SDKs or telemetry servers. It does not sell user data, use it for advertising or use it to assess creditworthiness.
 
-CineGlow does not maintain a browsing-history log or add analytics, advertising SDKs, or a developer-run telemetry service.
+## Optional online services
 
-## Video, audio, and local media processing
+In **3.1.0**, each service starts off until you approve it in Tools and Chrome grants access to its website. Approval applies to the current Chrome profile. It does not sync between devices. Upgrading from either earlier version requires a new choice even if the old preference was on.
 
-Ambient lighting (**ScreenX Mode** and **Classic Mode**) samples video frames into an in-memory canvas. Audio controls process playback audio through Web Audio nodes locally in the browser. **Hide AI Videos** inspects YouTube's official on-page disclosure badges and player disclosure metadata locally in your browser without sending video data externally.
+In **3.0.0 and 3.0.1**, SponsorBlock was on by default. Return Dislikes and Restore Annotations were off by default. Saved or synced preferences could change those defaults. You can switch them off under Tools.
 
-When you choose to take a screenshot or record a clip, CineGlow creates a media file saved locally to your computer. The recorder captures the video element and available audio; it does not record the desktop or request the microphone. Media downloads are separate from Chrome's settings sync.
+| Service | Recipient | Information sent and purpose |
+|---|---|---|
+| SponsorBlock | sponsor.ajay.app | The video ID and selected categories to find community-submitted segment times |
+| Return Dislikes | returnyoutubedislikeapi.com | The video ID to retrieve community ratings |
+| Restore Annotations | storage.googleapis.com | The video ID in the archive path to retrieve annotation XML when no cached copy is available |
 
-Ad blocking uses bundled Chrome `declarativeNetRequest` rules and local DOM/player checks without logging request bodies.
+The ID may identify an unlisted or private video. These services see the requested ID and connection information such as your IP address. They control their own retention practices. CineGlow does not send them your Google account credentials, authentication tokens or video files.
 
-## External network requests
+Earlier versions may request the Noto Emoji stylesheet from fonts.googleapis.com on supported YouTube pages. Version 3.1.0 uses system fonts for player text and draws the speed symbols locally without contacting a font service. The popup uses bundled fonts.
 
-Three features request data from services outside YouTube when enabled:
+## Settings, storage and removal
 
-| Feature | Service | Default | Information included | Use |
-|---|---|---|---|---|
-| **SponsorBlock** | `sponsor.ajay.app` | Off unless enabled | Video ID and segment categories | Retrieve community-submitted sponsor, self-promo, and interaction segment timestamps |
-| **Return Dislikes** | `returnyoutubedislikeapi.com` | Disabled (`false`) | The public video ID in the request URL | Retrieve community like/dislike statistics |
-| **Restore Annotations** | `storage.googleapis.com` | Disabled (`false`) | The public video ID in the archive path | Retrieve archived annotation XML; a cached copy is reused when available |
+Chrome can sync your display, audio, playback and SponsorBlock mode and category preferences across signed-in devices when sync is enabled. YouTube may save a quality selection made through its player. Your organisation can restrict features through managed Chrome policies.
 
-In addition, YouTube watch-page overlays load the `Noto Emoji` stylesheet from `fonts.googleapis.com` (while the extension popup loads bundled offline `.woff2` fonts from `icons/fonts/`).
+CineGlow stores local interface state, emergency disable settings and, in 3.1.0, service approvals in extension storage on this profile. Restore Annotations caches up to five recent annotation entries keyed by video ID. Earlier versions can keep cached entries after the feature is disabled. In 3.1.0 turning off Restore Annotations clears its cache.
 
-Requests do not include account credentials, authentication tokens, or a user profile. As with any HTTPS request, the receiving service can see standard connection metadata such as your IP address and the requested video ID.
+In 3.1.0 turn off a service under Tools to withdraw approval and remove its optional host permission. Reset Tools or Reset All withdraws all three approvals. These changes stop future requests. They cannot recall information a service has already received. Uninstalling the extension removes its local extension storage.
 
-## Your choices
+## Limited Use
 
-You can turn **SponsorBlock**, **Return Dislikes**, **Restore Annotations**, and all other features on or off at any time in the extension popup. Preferences remain in Chrome's storage, and the annotation cache remains in local extension storage, until you change them or uninstall the extension. Downloaded screenshots and recordings remain as files on your computer and can be deleted separately.
+CineGlow’s use and transfer of user data comply with the Chrome Web Store User Data Policy, including its Limited Use requirements.
 
 ## Contact
 
-Giri Manohar Vemula
-
-- Email: girimanohar.v@gmail.com
-- LinkedIn: [manoharv511](https://www.linkedin.com/in/manoharv511)
-- Source and support: [YouTube CineGlow](https://github.com/ManoharVit/YouTube-CineGlow)
+Giri Manohar Vemula · [girimanohar.v@gmail.com](mailto:girimanohar.v@gmail.com) · [Source and support](https://github.com/ManoharVit/YouTube-CineGlow)

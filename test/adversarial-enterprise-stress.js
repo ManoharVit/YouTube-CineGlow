@@ -8,6 +8,7 @@ const { test, describe, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { allowLookup } = require('./helpers/lookup-fixtures');
 
 const {
   setupEnterpriseHarness: rawSetupEnterpriseHarness,
@@ -528,7 +529,7 @@ describe('Adversarial Enterprise Stress Challenge (Empirical Challenger)', () =>
 
     test('3.3: Rapid Kill-Switch Oscillation During Active 503 Outage: Outbound Requests Instantly Blocked', async () => {
       const harness = setupEnterpriseHarness('https://www.youtube.com/watch?v=bgKillRace');
-      await harness.chrome.storage.sync.set({ returnDislikes: true });
+      await allowLookup(harness.chrome, 'returnDislikes');
       bindGlobalContext(harness);
 
       globalThis.fetchWithBackoff = fetchWithBackoff;
@@ -673,7 +674,8 @@ describe('Adversarial Enterprise Stress Challenge (Empirical Challenger)', () =>
 
     test('4.3: Background Network Resilience on Corrupted and Oversized Remote Payloads', async () => {
       const harness = setupEnterpriseHarness('https://www.youtube.com/watch?v=netCorruptTest');
-      await harness.chrome.storage.sync.set({ returnDislikes: true, restoreAnnotations: true });
+      await allowLookup(harness.chrome, 'returnDislikes');
+      await allowLookup(harness.chrome, 'restoreAnnotations');
       bindGlobalContext(harness);
 
       // Scenario A: Remote endpoint returns raw HTML error page when JSON was expected
@@ -736,7 +738,7 @@ describe('Adversarial Enterprise Stress Challenge (Empirical Challenger)', () =>
 
     test('4.4: Malformed, Path-Traversal, and Boundary Video IDs in Background Message Egress', async () => {
       const harness = setupEnterpriseHarness('https://www.youtube.com/watch?v=videoIdSecurityTest');
-      await harness.chrome.storage.sync.set({ returnDislikes: true });
+      await allowLookup(harness.chrome, 'returnDislikes');
       bindGlobalContext(harness);
 
       new Function(SCRIPTS.background)();

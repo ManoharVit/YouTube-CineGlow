@@ -9,7 +9,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED = ("manifest.json", "managed-schema.json", "README.md", "LICENSE")
+REQUIRED = ("manifest.json", "managed-schema.json", "docs/RELEASE_README.md", "LICENSE")
 DIRS = ("background", "content", "icons", "popup", "rules", "shared")
 ASSETS = {".css", ".html", ".js", ".json", ".png", ".woff2"}
 
@@ -39,6 +39,10 @@ def main():
         files[name] = src.read_bytes()
     if not set(REQUIRED).issubset(files):
         raise SystemExit("Missing required release files")
+
+    # The gallery in the GitHub README refers to assets outside the extension.
+    files["README.md"] = files.pop("docs/RELEASE_README.md")
+    files = dict(sorted(files.items()))
 
     out = ROOT / "releases" / f"YouTube-CineGlow-v{version}.zip"
     if not sys.argv[1:]:

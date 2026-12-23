@@ -1,6 +1,8 @@
 (() => {
   'use strict';
 
+  const { consentKey } = CINEGLOW_LOOKUPS.restoreAnnotations;
+  let settingsRevision = 0;
   let enabled = false;
   let settingsLoaded = false;
   let isThirdPartyDisabled = false;
@@ -16,66 +18,54 @@
   let isAdPlaying = false;
   let isKilled = false;
 
+  function syncOverlay() {
+    if (!enabled || isThirdPartyDisabled) {
+      teardown();
+    } else if (currentVideoId && currentPlayer && !overlayContainer) {
+      initForVideo(currentVideoId, currentVideo, currentPlayer);
+    }
+  }
+
   async function loadSettings() {
     if (isKilled || window.CineGlowKilled) return;
+    const revision = ++settingsRevision;
     try {
-      if (typeof chrome !== 'undefined' && chrome.storage) {
-        const [local, managed, stored] = await Promise.all([
-          chrome.storage.local?.get(['auraKillSwitchActive']).catch(() => ({})),
-          chrome.storage.managed?.get(['DisableThirdPartyAPIs', 'KillSwitch']).catch(() => ({})),
-          chrome.storage.sync?.get('restoreAnnotations').catch(() => ({}))
-        ]);
-        if (local?.auraKillSwitchActive || managed?.KillSwitch) {
-          teardownKillSwitch();
-          return;
-        }
-        if (managed?.DisableThirdPartyAPIs) {
-          isThirdPartyDisabled = true;
-        }
-        if (stored?.restoreAnnotations !== undefined) {
-          enabled = Boolean(stored.restoreAnnotations);
-        } else if (typeof AURA_DEFAULTS !== 'undefined' && AURA_DEFAULTS.restoreAnnotations !== undefined) {
-          enabled = Boolean(AURA_DEFAULTS.restoreAnnotations);
-        }
-      } else if (typeof AURA_DEFAULTS !== 'undefined' && AURA_DEFAULTS.restoreAnnotations !== undefined) {
-        enabled = Boolean(AURA_DEFAULTS.restoreAnnotations);
+      const [local, managed] = await Promise.all([
+        chrome.storage.local.get(['auraKillSwitchActive', consentKey]),
+        chrome.storage.managed?.get(['DisableThirdPartyAPIs', 'KillSwitch'])
+      ]);
+      if (revision !== settingsRevision || isKilled || window.CineGlowKilled) return;
+      if (local?.auraKillSwitchActive || managed?.KillSwitch) {
+        teardownKillSwitch();
+        return;
       }
-    } catch (err) {
-      console.warn('[CineGlow Annotations] Could not load settings:', err);
-    } finally {
-      settingsLoaded = true;
-      if (!enabled || isThirdPartyDisabled) {
-        teardown();
-      } else if (currentVideoId && currentPlayer && !overlayContainer) {
-        initForVideo(currentVideoId, currentVideo, currentPlayer);
-      }
+      isThirdPartyDisabled = managed?.DisableThirdPartyAPIs === true;
+      enabled = local?.[consentKey] === true;
+    } catch {
+      if (revision !== settingsRevision || isKilled) return;
+      enabled = false;
+      teardown();
+      return;
     }
+    settingsLoaded = true;
+    syncOverlay();
   }
 
   const handleStorageChange = (changes, area) => {
     if (isKilled || window.CineGlowKilled) return;
-    if (area === 'managed') {
-      if (changes.KillSwitch?.newValue === true) {
-        teardownKillSwitch();
-        return;
-      }
-      if ('DisableThirdPartyAPIs' in changes) {
-        isThirdPartyDisabled = changes.DisableThirdPartyAPIs.newValue === true;
-        if (isThirdPartyDisabled) teardown();
-      }
-    }
-    if (area === 'local' && changes.auraKillSwitchActive?.newValue === true) {
+    if ((area === 'managed' && changes.KillSwitch?.newValue === true) ||
+        (area === 'local' && changes.auraKillSwitchActive?.newValue === true)) {
       teardownKillSwitch();
       return;
     }
-    if (area === 'sync' && 'restoreAnnotations' in changes) {
-      enabled = Boolean(changes.restoreAnnotations.newValue);
-      if (!enabled || isThirdPartyDisabled) {
-        teardown();
-      } else if (currentVideoId && currentPlayer) {
-        initForVideo(currentVideoId, currentVideo, currentPlayer);
-      }
-    }
+    if (area === 'local' && consentKey in changes) {
+      enabled = changes[consentKey].newValue === true;
+    } else if (area === 'managed' && 'DisableThirdPartyAPIs' in changes) {
+      isThirdPartyDisabled = changes.DisableThirdPartyAPIs.newValue === true;
+    } else return;
+    if (!settingsLoaded) return loadSettings();
+    settingsRevision++;
+    syncOverlay();
   };
   chrome.storage?.onChanged?.addListener(handleStorageChange);
 
@@ -424,12 +414,13 @@
 
     if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
       try {
+        const target = overlayContainer;
         chrome.runtime.sendMessage({ type: 'FETCH_ANNOTATIONS', videoId }, (response) => {
           try {
             if (chrome.runtime?.lastError) return;
           } catch (_) { return; }
           if (!response?.success || !response.xml) return;
-          if (currentVideoId !== videoId || !overlayContainer || !enabled || isKilled) return;
+          if (currentVideoId !== videoId || overlayContainer !== target || !enabled || isThirdPartyDisabled || isKilled) return;
 
           annotationsList = parseAnnotationsXml(response.xml, videoId);
           const fragment = document.createDocumentFragment();

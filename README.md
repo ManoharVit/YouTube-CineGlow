@@ -2,7 +2,7 @@
 
 [![Install on Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install%20CineGlow%20Pro-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/kfpebocfocjcmkgbgohobgailefaiogj?utm_source=item-share-cb)
 
-CineGlow samples colours from your video. Fresh installs start with Classic glow unless a synced preference selects ScreenX.
+CineGlow samples colours from your video. New installs start with ScreenX unless you’ve already synced a different preference.
 
 **[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/kfpebocfocjcmkgbgohobgailefaiogj?utm_source=item-share-cb)**
 
@@ -13,22 +13,24 @@ There are playback tools too: a 5-band equaliser, opt-in Volume Normalizer, volu
 ![ScreenX 4-sided reactive ambient lighting around the YouTube player](store_assets/screenshot_6_screenx_glow.png)
 *4-sided ScreenX reactive glow blending video edge colours seamlessly onto the watch page.*
 
-| ![Live-tinted CineGlow v3.0.0 popup controls](store_assets/screenshot_1_ambient_lighting.png) | ![Floating player toolbar, 4K frame snap, SponsorBlock, and ultrawide fill](store_assets/screenshot_5_frame_snap.png) |
+| ![Classic glow controls in CineGlow v3.1.0](store_assets/screenshot_1_ambient_lighting.png) | ![Audio equalizer and normalization](store_assets/screenshot_7_audio_eq.png) |
 |:---:|:---:|
-| Live-tinted `Glow \| Video \| Audio \| Tools` popup (`ScreenX Mode`, presets, edge toggles) | Floating toolbar with `3840×2160` 4K PNG snap, SponsorBlock timeline bar, and Fill Ultrawide Screen |
+| Live-tinted `Glow \| Video \| Audio \| Tools` popup (`ScreenX Mode`, presets, edge toggles) | Five-band EQ and Volume Normalizer |
 
 | ![Playback and precision speed settings](store_assets/screenshot_2_playback_settings.png) | ![Playback statistics](store_assets/screenshot_3_stats_overlay.png) |
 |:---:|:---:|
-| Precision playback speed, audio DSP, and recording HUD | Real-time FPS, frame-drop, resolution, and codec Stats HUD |
+| Playback speed and player controls | Real-time FPS, frame-drop, resolution, and codec Stats HUD |
 
 | ![Theatre layout](store_assets/screenshot_4_theatre_mode.png) | ![Letterbox auto-crop](store_assets/screenshot_autocrop_blackbars.png) |
 |:---:|:---:|
 | Distraction-free theatre framing | Auto-detect and crop letterbox black bars |
 
+[Spring stills](https://studio.blender.org/projects/spring/pages/about/) © Blender Foundation, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Shown with CineGlow overlays.
+
 ## What's new in version 3.1.0
 
-- Ad Blocker and SponsorBlock need an explicit opt-in. Upgrades keep saved choices.
-- Clean Theater, Hide Scrollbar, Auto-Crop, Hide End Screens and bass-reactive glow start off on new profiles.
+- Ad Blocker starts off on fresh profiles. Upgrades keep saved ad-blocking preferences. SponsorBlock, Return Dislikes and Restore Annotations each need approval on this profile, including after an upgrade.
+- New profiles hide the scrollbar, info cards and end screens by default. Auto-Crop is on, and Clean Theater is off. Bass-reactive glow is on in Classic mode.
 - CineGlow restores mute and playback speed after consecutive ads and respects ad-blocking preferences and managed policies.
 - Audio stays connected when you move a video into or out of YouTube’s miniplayer.
 - SponsorBlock detects chapters that load late and ignores timestamps from the previous video.
@@ -81,9 +83,9 @@ The **Glow** tab runs lighting in either **ScreenX Mode** (an optional `640×360
 ### Video and layout
 
 - **Lock Video Quality** (opt-in; `Resolution` set to `1080p` by default, or `720p` / `1440p` / `4K` / `Max`) and **Default Playback Speed** (`0.1×`–`2×`, clickable/double-click `1.0×` reset, up to `10×` from the floating menu).
-- **Auto-Crop Black Bars** detects and trims dark letterbox/pillarbox borders cleanly (off on new profiles). **Fill Ultrawide Screen** zooms 21:9 videos (`1.34×`) inside the player container.
+- **Auto-Crop Black Bars** detects and trims dark letterbox/pillarbox borders cleanly (on by default). **Fill Ultrawide Screen** zooms 21:9 videos (`1.34×`) inside the player container.
 - **Clean Theater Mode** hides the YouTube masthead (hover at the top edge to reveal) and recommendations around the centred player.
-- **Hide Scrollbar** removes the YouTube page scrollbar (off on new profiles).
+- **Hide Scrollbar** hides the watch page and sidebar scrollbars by default. You can still scroll.
 - **Lights Out Mode** dims the surrounding watch-page UI (`Shift+D`, `95%` default dimming with hover reveal).
 - **Picture Filters** adjust **Brightness**, **Contrast**, and **Warm Tint** (sepia).
 - **Codec Blockers** (**Block AV1**, **Block VP9**, **Block 60fps**) ask YouTube to avoid AV1, VP9, or high-frame-rate streams (blocking both AV1 and VP9 caps YouTube resolution at 1080p).
@@ -125,7 +127,8 @@ The draggable stats panel shows display and video frame rates, dropped frames, g
 - **Return Dislikes** fetches community dislike counts on watch pages and Shorts when enabled.
 - **Hide Shorts** removes Shorts shelves, feeds, and sidebar entries, and redirects `/shorts/<id>` links to `/watch`.
 - **Hide AI Videos** (opt-in) hides feed cards carrying YouTube's official AI/synthetic-content disclosure badges and pauses disclosed watch-page videos with **Skip to Next** and **Watch Anyway** actions.
-- **Hide End Screens** (off on new profiles) removes end-card overlays plus top-right `.ytp-cards-teaser` / `.ytp-cards-button` player overlays.
+- **Hide Info Cards** hides the player’s info button, card teasers and the sidebar’s Description shortcut by default.
+- **Hide End Screens** hides end-card overlays by default. You can turn it off independently of Hide Info Cards.
 - **Restore Annotations** (opt-in) restores archived notes, speech bubbles, and spotlights where available.
 - **Ad Blocker** (opt-in) mutes detected ads and requests a skip when YouTube supports it. Eligible prerolls can run at 4× for up to 20 seconds total per watch page. If an ad or countdown continues, select YouTube’s highlighted Skip button when available. CineGlow also prunes ad payloads, dismisses enforcement backdrops and applies bundled network rules (`rules/adblock.json`).
 - **SponsorBlock** (opt-in) skips or fast-forwards community segments at 16× with Undo support. Chapter hints only show a “Possible sponsor” marker.
@@ -157,7 +160,7 @@ The manifest declares Chrome 111 as the minimum version. Individual media and re
 ## Verify & package
 
 1. Run `npm run lint`.
-2. Run `npm run package` with Git and Python 3.7+ to build `YouTube-CineGlow-v3.1.0.zip` from tracked working files. Existing archives are preserved.
+2. Run `npm run package` with Git and Python 3.7+ to build `YouTube-CineGlow-v3.1.0.zip` from tracked working files, including [the offline guide](docs/RELEASE_README.md) as README.md. Existing archives are preserved.
 3. Run `npm run verify:package` to compare every archived file with the checkout. For a new release, independently verify the SHA-256 and record it in the adjacent `.zip.sha256` file.
 4. Run `npm test`, `npm run eval:hide-ai`, `npm run check:size` and `npm run test:e2e`.
 5. Use `npm run test:local` to launch the unpacked extension in an isolated Chrome profile.
@@ -175,7 +178,7 @@ Offline Python and Node utilities in `tools/` generate extension icons and Chrom
 
 Preferences are saved through `chrome.storage.sync`, so Chrome can sync them across your signed-in devices when sync is enabled (and enterprise policies in `managed-schema.json` can override them via `chrome.storage.managed`). Archived annotations and local UI/kill-switch state are stored in `chrome.storage.local`. Screenshots and recordings are saved on your computer.
 
-Glow rendering and audio processing happen in the browser. Optional lookup features contact SponsorBlock (`sponsor.ajay.app`), the Return YouTube Dislike API (`returnyoutubedislikeapi.com`), and the annotation archive (`storage.googleapis.com`) using the video ID when those features are enabled. The popup uses bundled offline `.woff2` fonts (`icons/fonts/`), while YouTube page overlays load the `Noto Emoji` stylesheet from `fonts.googleapis.com`. See [PRIVACY.md](PRIVACY.md) for what is stored and sent.
+Glow and audio run in the browser. Player overlays use system fonts and the popup uses bundled fonts. SponsorBlock (`sponsor.ajay.app`), Return Dislikes (`returnyoutubedislikeapi.com`) and Restore Annotations (`storage.googleapis.com`) receive the video ID only when you approve that service. This can include unlisted or private videos. SponsorBlock also receives segment categories. Turn off a service in Tools to revoke access. [Read the privacy policy](PRIVACY.md).
 
 ## How the glow works
 

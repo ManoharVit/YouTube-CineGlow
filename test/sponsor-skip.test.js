@@ -33,7 +33,7 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
 
   beforeEach(() => {
     env = setupMockEnvironment('https://www.youtube.com/watch?v=sponsorTest123');
-    env.chrome.storage.sync._data.sponsorBlockEnabled = true;
+    env.chrome.storage.local._data.lookupV1_sponsorBlockEnabled = true;
     originalWindow = globalThis.window;
     originalDocument = globalThis.document;
     originalChrome = globalThis.chrome;
@@ -88,15 +88,15 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
         let finish;
         let calls = 0;
         const pending = new Promise(resolve => { finish = resolve; });
-        chrome.storage.sync.get = () => mode === 'failure' ? Promise.reject(new Error()) : pending;
+        chrome.storage.local.get = () => mode === 'failure' ? Promise.reject(new Error()) : pending;
         chrome.runtime.sendMessage = (_, cb) => { calls++; cb({ success: true, segments: [] }); };
         loadSponsorSkip();
         document.dispatchEvent(new Event('yt-navigate-finish'));
         if (mode === 'stale') {
-          chrome.storage.sync.get = async () => ({ sponsorBlockEnabled: false });
-          for (const fn of chrome.storage.onChanged._listeners) fn({ sponsorBlockEnabled: { newValue: false } }, 'sync');
+          chrome.storage.local.get = async () => ({ lookupV1_sponsorBlockEnabled: false });
+          for (const fn of chrome.storage.onChanged._listeners) fn({ lookupV1_sponsorBlockEnabled: { newValue: false } }, 'local');
         }
-        finish({ sponsorBlockEnabled: mode === 'stale' });
+        finish({ lookupV1_sponsorBlockEnabled: mode === 'stale' });
         await new Promise(setImmediate);
         document.dispatchEvent(new Event('yt-page-data-updated'));
         assert.equal(calls, 0);
@@ -115,7 +115,6 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
 
     test('initializes with settings from storage.sync and listens for live updates', async () => {
       await env.chrome.storage.sync.set({
-        sponsorBlockEnabled: true,
         sponsorBlockMode: 'fastforward',
         sponsorBlockNotice: false
       });
@@ -154,8 +153,8 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
 
       // Disable via storage change
       env.chrome.storage.onChanged._listeners.forEach(fn => fn({
-        sponsorBlockEnabled: { newValue: false }
-      }, 'sync'));
+        lookupV1_sponsorBlockEnabled: { newValue: false }
+      }, 'local'));
 
       markers = player.querySelector('.cineglow-sponsor-markers');
       assert.strictEqual(markers, null, 'Markers must be removed when sponsor block is disabled');
@@ -199,6 +198,26 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
       assert.strictEqual(segs[0].category, 'sponsor');
       assert.strictEqual(segs[1].category, 'selfpromo');
     });
+
+    for (const managed of [false, true]) {
+      test('a denied segment request affects later videos only for managed policy, managed=' + managed, async () => {
+        const calls = [];
+        chrome.runtime.sendMessage = (message, done) => {
+          calls.push(message.videoId);
+          if (managed) return done({ success: false, error: 'Blocked by enterprise policy' });
+          if (calls.length === 1) return done({ success: false, status: 403 });
+          done({ success: true, segments: [{ UUID: 'later', segment: [45, 50] }] });
+        };
+        loadSponsorSkip();
+        await new Promise(setImmediate);
+        const api = window.CineGlowSponsorBlock;
+        assert.deepEqual(calls, ['sponsorTest123']);
+        const items = await api.fetchSegments('anotherTest');
+        assert.equal(api.isThirdPartyDisabled(), managed);
+        assert.deepEqual(calls, managed ? ['sponsorTest123'] : ['sponsorTest123', 'anotherTest']);
+        assert.deepEqual(items.map(item => item.id), managed ? [] : ['later']);
+      });
+    }
 
     test('gracefully handles 404 / no segments found without error', async () => {
       env.chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -560,7 +579,7 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
       assert.strictEqual(api.isThirdPartyDisabled(), true, 'isThirdPartyDisabled must be true');
       assert.strictEqual(networkRequested, false, 'Outbound network calls to SponsorBlock API must be blocked by enterprise policy');
 
-      // Native chapter detection still provides sponsor skipping
+      // Local chapter hints remain available as markers
       const segs = api.getSegments();
       assert.strictEqual(segs.length, 1, 'Local chapter sponsor detection must function even when third-party APIs are disabled');
       assert.strictEqual(segs[0].start, 70);
@@ -710,7 +729,7 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
       assert.equal(old.target, null);
       assert.deepEqual(api.getSegments(), []);
       const toggle = value => chrome.storage.onChanged._listeners.forEach(
-        fn => fn({ sponsorBlockEnabled: { newValue: value } }, 'sync'));
+        fn => fn({ lookupV1_sponsorBlockEnabled: { newValue: value } }, 'local'));
       toggle(false);
       assert.equal(observerFor(panel), undefined);
       toggle(true);
@@ -787,7 +806,7 @@ describe('Creator Branded Content & In-Video Sponsor Segment Skipping', () => {
       const calls = [];
       chrome.runtime.sendMessage = (msg, reply) => calls.push({ id: msg.videoId, reply });
       const toggle = value => chrome.storage.onChanged._listeners.forEach(
-        fn => fn({ sponsorBlockEnabled: { newValue: value } }, 'sync'));
+        fn => fn({ lookupV1_sponsorBlockEnabled: { newValue: value } }, 'local'));
       const spans = { success: true, segments: [{ segment: [30, 80], category: 'sponsor' }] };
       loadSponsorSkip();
       await new Promise(setImmediate);

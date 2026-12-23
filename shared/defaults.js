@@ -24,7 +24,7 @@ var AURA_DEFAULTS = Object.freeze({
   glowBottom: true,
   glowLeft: true,
   opacity: 90,           // % (balanced, comfortable default)
-  fadeInDuration: 1,     // seconds
+  fadeInDuration: 0.5,   // seconds
   blur: 40,              // px
   spread: 200,           // % of video size (concentrated halo, avoids washing over page)
   saturation: 130,       // %
@@ -60,18 +60,42 @@ var AURA_DEFAULTS = Object.freeze({
   hideShorts: false,     // hide YouTube Shorts shelves & feeds
   hideAiVideos: false,   // hide/flag videos carrying YouTube official AI disclosure
   restoreAnnotations: false, // restore classic YouTube video annotations
+  hideInfoCards: true,
   hideEndCards: true     // hide video end cards, suggestions & subscribe overlays by default
 });
 
+// Consent belongs to this profile. Sync preferences from earlier releases
+// can describe the old UI, but must never authorize a network request.
+const CINEGLOW_LOOKUPS = Object.freeze({
+  sponsorBlockEnabled: Object.freeze({
+    consentKey: 'lookupV1_sponsorBlockEnabled',
+    origin: 'https://sponsor.ajay.app/*'
+  }),
+  returnDislikes: Object.freeze({
+    consentKey: 'lookupV1_returnDislikes',
+    origin: 'https://returnyoutubedislikeapi.com/*'
+  }),
+  restoreAnnotations: Object.freeze({
+    consentKey: 'lookupV1_restoreAnnotations',
+    origin: 'https://storage.googleapis.com/*'
+  })
+});
+
+function syncOnlySettings(settings) {
+  return Object.fromEntries(Object.entries(settings).filter(
+    ([key]) => !Object.hasOwn(CINEGLOW_LOOKUPS, key)
+  ));
+}
+
 const CINEGLOW_FRESH_INSTALL_DEFAULTS = Object.freeze({
-  adblockEnabled: false,
-  sponsorBlockEnabled: false,
+  adblockEnabled: true,
   hideInTheater: false,
-  hideScrollbar: false,
-  removeBlackBars: false,
-  hideEndCards: false,
-  audioReactive: false,
-  screenXMode: false
+  hideScrollbar: true,
+  removeBlackBars: true,
+  hideInfoCards: true,
+  hideEndCards: true,
+  audioReactive: true,
+  screenXMode: true
 });
 
 const CINEGLOW_CUSTOM_GLOW_KEYS = Object.freeze([
@@ -80,9 +104,11 @@ const CINEGLOW_CUSTOM_GLOW_KEYS = Object.freeze([
 
 if (typeof globalThis !== 'undefined') {
   globalThis.AURA_DEFAULTS = AURA_DEFAULTS;
+  globalThis.CINEGLOW_LOOKUPS = CINEGLOW_LOOKUPS;
+  globalThis.syncOnlySettings = syncOnlySettings;
 }
 
 if (typeof module === 'object' && typeof module.exports === 'object') {
-  module.exports = { AURA_DEFAULTS };
+  module.exports = { AURA_DEFAULTS, CINEGLOW_LOOKUPS, syncOnlySettings };
 }
 

@@ -1,9 +1,10 @@
 (() => {
   'use strict';
 
-  let enabled = typeof AURA_DEFAULTS !== 'undefined' && AURA_DEFAULTS.hideEndCards !== undefined
-    ? Boolean(AURA_DEFAULTS.hideEndCards)
-    : true;
+  const defaultHideInfoCards = globalThis.AURA_DEFAULTS?.hideInfoCards ?? true;
+  // Wait for saved preferences before attaching the end-screen observer.
+  let enabled = false;
+  let infoCardsHidden = false;
   let isKilled = false;
   let currentVideoId = null;
   let userRevealed = false;
@@ -11,23 +12,24 @@
   let mutationObserver = null;
   let currentPlayer = null;
 
-  const CARD_SELECTOR = '.ytp-cards-teaser, .ytp-cards-button';
-
   function syncDocumentAttr() {
-    const active = Boolean(enabled && !isKilled && !window.CineGlowKilled && !userRevealed);
-    if (document.documentElement) {
-      if (active) {
-        if (document.documentElement.getAttribute('cineglow-hide-endcards') !== 'true') {
-          document.documentElement.setAttribute('cineglow-hide-endcards', 'true');
-        }
-      } else if (document.documentElement.hasAttribute('cineglow-hide-endcards')) {
-        document.documentElement.removeAttribute('cineglow-hide-endcards');
-      }
+    const root = document.documentElement;
+    if (!root) return;
+    const active = !isKilled && !window.CineGlowKilled;
+    setHiddenAttribute(root, 'cineglow-hide-endcards', active && enabled && !userRevealed);
+    setHiddenAttribute(root, 'cineglow-hide-info-cards', active && infoCardsHidden);
+  }
+
+  function setHiddenAttribute(root, name, hidden) {
+    if (hidden) {
+      if (root.getAttribute(name) !== 'true') root.setAttribute(name, 'true');
+    } else if (root.hasAttribute(name)) {
+      root.removeAttribute(name);
     }
   }
 
-  function restoreHiddenOverlays(player, selector) {
-    player?.querySelectorAll(selector).forEach((el) => {
+  function restoreHiddenOverlays(player) {
+    player?.querySelectorAll('.ytp-ce-element').forEach((el) => {
       if (el.style.display === 'none') el.style.display = '';
     });
   }
@@ -38,17 +40,15 @@
       const [local, managed, stored] = await Promise.all([
         chrome.storage?.local?.get(['auraKillSwitchActive']).catch(() => ({})),
         chrome.storage?.managed?.get(['KillSwitch']).catch(() => ({})),
-        chrome.storage?.sync?.get('hideEndCards').catch(() => ({}))
+        chrome.storage?.sync?.get(['hideEndCards', 'hideInfoCards']).catch(() => ({}))
       ]);
+      if (isKilled || window.CineGlowKilled) return;
       if (local?.auraKillSwitchActive || managed?.KillSwitch) {
         teardownKillSwitch();
         return;
       }
-      if (stored?.hideEndCards !== undefined) {
-        enabled = Boolean(stored.hideEndCards);
-      } else if (typeof AURA_DEFAULTS !== 'undefined' && AURA_DEFAULTS.hideEndCards !== undefined) {
-        enabled = Boolean(AURA_DEFAULTS.hideEndCards);
-      }
+      enabled = stored?.hideEndCards ?? globalThis.AURA_DEFAULTS?.hideEndCards ?? true;
+      infoCardsHidden = stored?.hideInfoCards ?? defaultHideInfoCards;
       syncDocumentAttr();
       if (enabled) {
         const player = currentPlayer || document.querySelector('#movie_player, .html5-video-player');
@@ -60,7 +60,7 @@
       } else {
         const player = currentPlayer || document.querySelector('#movie_player, .html5-video-player');
         teardown();
-        restoreHiddenOverlays(player, `.ytp-ce-element, ${CARD_SELECTOR}`);
+        restoreHiddenOverlays(player);
       }
     } catch (err) {
       console.warn('[CineGlow HideEndCards] Could not load settings:', err);
@@ -77,8 +77,12 @@
       teardownKillSwitch();
       return;
     }
+    if (area === 'sync' && 'hideInfoCards' in changes) {
+      infoCardsHidden = changes.hideInfoCards.newValue ?? defaultHideInfoCards;
+      syncDocumentAttr();
+    }
     if (area === 'sync' && 'hideEndCards' in changes) {
-      enabled = Boolean(changes.hideEndCards.newValue);
+      enabled = changes.hideEndCards.newValue ?? globalThis.AURA_DEFAULTS?.hideEndCards ?? true;
       if (enabled) {
         userRevealed = false;
         syncDocumentAttr();
@@ -92,20 +96,11 @@
         const player = currentPlayer || document.querySelector('#movie_player, .html5-video-player');
         syncDocumentAttr();
         teardown();
-        restoreHiddenOverlays(player, `.ytp-ce-element, ${CARD_SELECTOR}`);
+        restoreHiddenOverlays(player);
       }
     }
   };
   chrome.storage?.onChanged?.addListener(handleStorageChange);
-
-  function hideInfoCards(player) {
-    const cards = player.querySelectorAll(CARD_SELECTOR);
-    for (const el of cards) {
-      if (el.style.display !== 'none') {
-        el.style.display = 'none';
-      }
-    }
-  }
 
   function checkAndHide() {
     if (isKilled || window.CineGlowKilled || !enabled || userRevealed) return;
@@ -113,7 +108,6 @@
     if (!player) return;
 
     syncDocumentAttr();
-    hideInfoCards(player);
 
     const hideBtn = player.querySelector('.ytp-ce-hide-button-container button');
     if (hideBtn) {
@@ -177,7 +171,7 @@
     if (wasPressed) {
       userRevealed = true;
       syncDocumentAttr();
-      restoreHiddenOverlays(currentPlayer, `.ytp-ce-element, ${CARD_SELECTOR}`);
+      restoreHiddenOverlays(currentPlayer);
     } else {
       userRevealed = false;
       syncDocumentAttr();
@@ -214,7 +208,7 @@
       syncDocumentAttr();
     }
 
-    if (pm.player) {
+    if (enabled && pm.player) {
       setupPlayer(pm.player);
     } else if (enabled) {
       checkAndHide();
@@ -233,7 +227,7 @@
 
     const player = currentPlayer || document.querySelector('#movie_player, .html5-video-player');
     teardown();
-    restoreHiddenOverlays(player, `.ytp-ce-element, ${CARD_SELECTOR}`);
+    restoreHiddenOverlays(player);
   }
 
   if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage?.addListener) {

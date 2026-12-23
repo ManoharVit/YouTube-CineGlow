@@ -16,7 +16,7 @@
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
       @bottom-left {
-        content: "Version 3.0.0 Pro · MIT License · Giri Manohar Vemula (https://www.linkedin.com/in/manoharv511)";
+        content: "Version 3.1.0 Pro · MIT License · Giri Manohar Vemula (https://www.linkedin.com/in/manoharv511)";
         font-size: 7.5pt;
         font-weight: 500;
         color: #475569;
@@ -412,7 +412,7 @@
         <div class="cover-grid">
           <div class="cover-grid-item">
             <span class="cover-grid-label">Application Version</span>
-            <span class="cover-grid-val">3.0.0 Pro</span>
+            <span class="cover-grid-val">3.1.0 Pro</span>
           </div>
           <div class="cover-grid-item">
             <span class="cover-grid-label">Core Pipeline</span>
@@ -432,7 +432,7 @@
           </div>
           <div class="cover-grid-item">
             <span class="cover-grid-label">Documentation updated</span>
-            <span class="cover-grid-val">November 28, 2026</span>
+            <span class="cover-grid-val">December 21, 2026</span>
           </div>
         </div>
       </div>
@@ -471,7 +471,7 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <p><code>content/main-world.js</code> runs in the page context at <code>document_start</code>. The background worker also registers the selected AV1, VP9, and 60 fps blocking scripts in that context. The codec scripts override media-capability checks so YouTube can choose a different stream. Codec availability and YouTube&#39;s selection logic still determine the result.</p>
 <h1>3. Features and implementation</h1>
 <h2>3.1 Ambient lighting</h2>
-<p><code>content/content.js</code> draws video frames onto a 640×360 canvas in <strong>ScreenX Mode</strong> (default ON — 4-sided edge extension with a fixed cinema profile) or a 128×72 canvas in <strong>Classic Mode</strong> (blending successive frames using <code>smoothness</code>). A small <code>willReadFrequently</code> offscreen canvas samples edge colours for live popup tinting. In simplified form for Classic Mode:</p>
+<p><code>content/content.js</code> draws video frames onto a 640×360 canvas in <strong>ScreenX Mode</strong> (optional four-sided edge extension with a fixed cinema profile) or a 128×72 canvas in <strong>Classic Mode</strong> (blending successive frames using <code>smoothness</code>). A small <code>willReadFrequently</code> offscreen canvas samples edge colours for live popup tinting. In simplified form for Classic Mode:</p>
 <pre><code class="language-text">blended = alpha * new_frame + (1 - alpha) * previous_frame
 </code></pre>
 <p>The smoothness setting controls the blend. CSS scales and blurs the canvas behind the player, with a radial mask that fades the outer edge. Users can adjust opacity, spread, blur, saturation, contrast, brightness, and fade-in time, or switch individual edges on and off.</p>
@@ -505,9 +505,9 @@ Other content scripts: settings, rendering, and controls in an isolated context
 </ul>
 <p>The draggable stats panel uses playback callbacks and available player information to show frame rates, dropped frames, glow timing, video dimensions, codecs, and a frame-timing graph. Its colour-space, depth, and SDR/HDR badges are derived from available metadata and codec strings. These labels describe the stream; the panel does not measure the monitor&#39;s output.</p>
 <h2>3.5 Optional playback changes</h2>
-<p>Smart AdBlock combines player-element checks and skip actions with bundled <code>declarativeNetRequest</code> rules (<code>rules/adblock.json</code>). <strong>SponsorBlock</strong> (<code>content/sponsor-skip.js</code>, default ON) skips or 16× fast-forwards sponsored, self-promo, and interaction segments via <code>sponsor.ajay.app</code> with native chapter fallback and Undo support. <strong>A-B Looper</strong> (<code>content/ab-loop.js</code>) repeats segments via a Shadow DOM HUD, while <strong>Hide AI Videos</strong> (<code>content/hide-ai.js</code>, opt-in Testing Phase) filters feed cards and pauses watch videos carrying YouTube&#39;s official synthetic-content disclosures. Dislike restoration and archived annotations make optional network requests, described in section 5. Other switches hide Shorts, end screens, and info-card teasers; avoid selected codecs or 60 fps streams; or pause playback when the tab or Chrome window loses focus. These features depend on YouTube&#39;s current page structure and player behaviour.</p>
+<p>Ad Blocker is off on new profiles. It combines bundled rules with player checks. On eligible prerolls it can briefly raise the playback rate to 4×, with a shared 20-second budget. Use YouTube’s Skip button if an ad continues. SponsorBlock can skip or fast-forward community segments at 16× with Undo. Chapter hints mark possible sponsor segments without changing playback. The A–B looper repeats the chosen interval. Hide AI Videos uses YouTube’s own disclosure labels. Other controls hide Shorts or end screens, restrict codecs or pause playback when you change tabs.</p>
 <h1 class="section-break">4. Settings reference</h1>
-<p>Default values come from <code>shared/defaults.js</code>. Preferences use <code>chrome.storage.sync</code>; Chrome can sync them across signed-in devices when sync is enabled (and enterprise policies declared in <code>managed-schema.json</code> override them via <code>chrome.storage.managed</code>). The ranges below describe the current popup controls, rather than a validation guarantee for values written directly to storage.</p>
+<p>The table shows defaults for a new installation without synced preferences. Existing profiles retain saved display, audio and player preferences. The three external-service switches reflect local approval and Chrome host access. Older synced values cannot approve a service. Administrators can restrict features through managed policies.</p>
 <table class="settings-table">
 <thead>
 <tr>
@@ -526,20 +526,20 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <tr>
 <td><code>screenXMode</code></td>
 <td>boolean</td>
-<td><code>true</code></td>
+<td><code>false</code></td>
 <td>Use 4-sided ScreenX edge extrusion (<code>false</code> unlocks Classic presets &amp; custom glow sliders).</td>
 </tr>
 <tr>
 <td><code>adblockEnabled</code></td>
 <td>boolean</td>
-<td><code>true</code></td>
+<td><code>false</code></td>
 <td>Enable ad-skip checks and bundled request-blocking rules.</td>
 </tr>
 <tr>
 <td><code>sponsorBlockEnabled</code></td>
 <td>boolean</td>
-<td><code>true</code></td>
-<td>Enable SponsorBlock &amp; native chapter segment skipping.</td>
+<td><code>false</code></td>
+<td>Approve SponsorBlock on this profile. Chapter hints are markers only.</td>
 </tr>
 <tr>
 <td><code>sponsorBlockMode</code></td>
@@ -604,14 +604,14 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <tr>
 <td><code>hideInTheater</code></td>
 <td>boolean</td>
-<td><code>true</code></td>
+<td><code>false</code></td>
 <td>Use Clean Theater Mode centred layout.</td>
 </tr>
 <tr>
 <td><code>hideScrollbar</code></td>
 <td>boolean</td>
 <td><code>true</code></td>
-<td>Hide the scrollbar on watch pages.</td>
+<td>Hide the watch page and sidebar scrollbars without disabling scrolling.</td>
 </tr>
 <tr>
 <td><code>enableInPiP</code></td>
@@ -694,7 +694,7 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <tr>
 <td><code>removeBlackBars</code></td>
 <td>boolean</td>
-<td><code>true</code></td>
+<td><code>false</code></td>
 <td>Detect and clip-crop dark borders around the video.</td>
 </tr>
 <tr>
@@ -766,7 +766,7 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <tr>
 <td><code>audioReactive</code></td>
 <td>boolean</td>
-<td><code>true</code></td>
+<td><code>false</code></td>
 <td>Change Classic glow size and brightness with bass energy.</td>
 </tr>
 <tr>
@@ -860,16 +860,22 @@ Other content scripts: settings, rendering, and controls in an isolated context
 <td>Fetch and show archived annotations when available.</td>
 </tr>
 <tr>
+<td><code>hideInfoCards</code></td>
+<td>boolean</td>
+<td><code>true</code></td>
+<td>Hide the player’s info button, card teasers and the sidebar’s Description shortcut.</td>
+</tr>
+<tr>
 <td><code>hideEndCards</code></td>
 <td>boolean</td>
 <td><code>true</code></td>
-<td>Hide end screens, info-card teasers, and cue buttons.</td>
+<td>Hide end-card overlays.</td>
 </tr>
 </tbody></table>
 <h1>5. Storage, requests, and resource use</h1>
 <h2>5.1 Storage and external requests</h2>
-<p>Settings use <code>chrome.storage.sync</code>, and enterprise administrators can override selected policies via <code>chrome.storage.managed</code> (<code>managed-schema.json</code>). Archived annotation XML and local UI/kill-switch state (<code>auraKillSwitchActive</code>) use <code>chrome.storage.local</code>. When <strong>Lock Video Quality</strong> is enabled, the quality controller also writes the selected quality to YouTube&#39;s <code>yt-player-quality</code> local-storage entry. Screenshots and recordings are downloaded locally to the user&#39;s computer.</p>
-<p>When enabled, <strong>SponsorBlock</strong> queries <code>sponsor.ajay.app</code> (on by default), <strong>Return Dislikes</strong> queries <code>returnyoutubedislikeapi.com</code> (off by default), and <strong>Restore Annotations</strong> queries <code>storage.googleapis.com</code> (off by default) using the public video ID. Page overlays also load the <code>Noto Emoji</code> stylesheet from <code>fonts.googleapis.com</code> (while popup fonts are bundled locally in <code>icons/fonts/</code>).</p>
+<p>Chrome can sync display and playback preferences. Local extension storage holds service approvals, interface state, the emergency disable flag and up to five annotation entries. Turning off Restore Annotations clears those entries. CineGlow requests quality from the current player. YouTube may retain a quality selection. Screenshots and recordings are saved locally.</p>
+<p>Each service requires a separate confirmation and host grant in this Chrome profile, including after an upgrade. SponsorBlock sends the video ID and selected categories to sponsor.ajay.app. Return Dislikes sends the ID to returnyoutubedislikeapi.com. Restore Annotations uses it in a storage.googleapis.com archive path on cache misses. IDs may refer to unlisted or private videos. Reset Tools or Reset All revokes all three approvals. Player overlays use system fonts and popup fonts are bundled.</p>
 <p>The requests do not add user-account credentials or a user profile. Receiving services can still see ordinary connection information, including the source IP address and requested video ID. The repository does not include a developer-run analytics or telemetry service. <a href="../PRIVACY.md">PRIVACY.md</a> explains these behaviours for users.</p>
 <h2>5.2 Resource use</h2>
 <p>The small glow canvas keeps frame-sampling work limited. Its update loop responds to playback and visibility state, and the player manager releases listeners as videos change. Browser-native Web Audio nodes handle compression and filtering.</p>

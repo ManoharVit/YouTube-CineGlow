@@ -439,6 +439,7 @@
       }
 
       if (useDsp) {
+        setNormalizerMix(video, true);
         videoSource.connect(normalizerGain);
         videoSource.connect(preCompressorGain);
         connectRecordingTaps(limiterNode);
@@ -486,21 +487,32 @@
     return { preGain: 1 / compScale, wetScale: compScale };
   }
 
+  function setNormalizerMix(video, immediate = false) {
+    if (!normalizerGain || !compressedGain || !preCompressorGain) return;
+    const t = audioCtx.currentTime;
+    const { preGain, wetScale } = computeCompressorVolumeComp(video);
+    const on = settings.audioNormalizer;
+    const set = (param, value) => {
+      if (immediate) {
+        // Clear the previous video's automation before the new source becomes audible.
+        param.cancelScheduledValues?.(t);
+        param.setValueAtTime(value, t);
+      } else {
+        param.setTargetAtTime(value, t, 0.02);
+      }
+    };
+    set(normalizerGain.gain, on ? 0 : 1);
+    set(compressedGain.gain, on ? wetScale : 0);
+    set(preCompressorGain.gain, on ? preGain : 1);
+  }
+
   function updateAudioParams() {
     if (isKilled || (typeof window !== 'undefined' && window.CineGlowKilled)) return;
     if (!audioCtx) return;
     const t = audioCtx.currentTime;
 
     // 1. Normalizer Crossfade + Player Volume Compensation
-    if (normalizerGain && compressedGain) {
-      const normOn = !!settings.audioNormalizer;
-      const { preGain, wetScale } = computeCompressorVolumeComp(currentVideo);
-      normalizerGain.gain.setTargetAtTime(normOn ? 0 : 1, t, 0.02);
-      compressedGain.gain.setTargetAtTime(normOn ? wetScale : 0, t, 0.02);
-      if (preCompressorGain) {
-        preCompressorGain.gain.setTargetAtTime(normOn ? preGain : 1, t, 0.02);
-      }
-    }
+    setNormalizerMix(currentVideo);
 
     // 2. Extra Volume Boost (relying on limiterNode for clipping prevention)
     if (gainNode) {
