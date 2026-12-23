@@ -1705,9 +1705,11 @@ html[cineglow-hide-shorts="true"] ytd-reel-video-renderer {
 /* Keep the other rail actions and the video description available. */
 html[cineglow-hide-info-cards="true"] .ytSideRailViewModelButton:is(
   [aria-label="Description" i], [title="Description" i],
-  [aria-controls="engagement-panel-structured-description"],
-  :has([aria-label="Description" i], [title="Description" i],
-       [aria-controls="engagement-panel-structured-description"])
+  [aria-controls="engagement-panel-structured-description"]
+),
+html[cineglow-hide-info-cards="true"] .ytSideRailViewModelButton:has(
+  [aria-label="Description" i], [title="Description" i],
+  [aria-controls="engagement-panel-structured-description"]
 ) {
   display: none !important;
 }

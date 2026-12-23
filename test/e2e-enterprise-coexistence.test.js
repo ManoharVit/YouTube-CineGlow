@@ -35,6 +35,7 @@ if (!MockElement.prototype.setAttributeNS) {
 MockElement.prototype.querySelector = function(sel) {
   if (!sel) return null;
   for (const c of this.children) {
+    if (sel.startsWith('.') && c.matches(sel)) return c;
     if (sel.includes('video') && (c.tagName === 'VIDEO' || (c.className && String(c.className).includes('video')))) {
       return c;
     }

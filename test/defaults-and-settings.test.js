@@ -48,7 +48,7 @@ describe('Settings Schema & Configuration Integrity', () => {
     assert.strictEqual(d.contrast, 110);
     assert.strictEqual(d.brightness, 105);
     assert.strictEqual(d.smoothness, 50);
-    assert.strictEqual(d.fadeInDuration, 1);
+    assert.strictEqual(d.fadeInDuration, 0.5);
     assert.strictEqual(d.fps, 30);
     assert.strictEqual(d.glowTop, true);
     assert.strictEqual(d.glowRight, true);

@@ -363,6 +363,14 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     return attempts;
   }
 
+  function skipObserver(player) {
+    const observer = MockMutationObserver.instances.find(o =>
+      o.target === player && o.options?.subtree &&
+      o.options.attributeFilter?.includes('disabled'));
+    assert.ok(observer, 'Skip observer must watch disabled controls');
+    return observer;
+  }
+
   function prerollTest(name, run, expectedClicks = 0) {
     test(name, async () => {
       try {
@@ -440,7 +448,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     delete player.skipAd;
     button.disabled = true;
     player.appendChild(button);
-    const observer = MockMutationObserver.instances.find(o => o.target === player && o.options?.subtree);
+    const observer = skipObserver(player);
     observer.trigger([{ type: 'childList', target: player }]);
     assert.equal(calls.requests, 0);
     button.disabled = false;
@@ -450,7 +458,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
   }, 1);
 
   prerollTest('DOM changes cannot double-click a button while the player handles Skip', ({ player, button, calls, tick }) => {
-    const observer = MockMutationObserver.instances.find(o => o.target === player && o.options?.subtree);
+    const observer = skipObserver(player);
     player.appendChild(button);
     observer.trigger([{ type: 'childList', target: player }]);
     observer.trigger();
@@ -582,7 +590,7 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     panel.appendChild(pie);
     panel.appendChild(button);
     player.appendChild(panel);
-    return MockMutationObserver.instances.find(o => o.target === player && o.options?.subtree);
+    return skipObserver(player);
   }
 
   prerollTest('enabled countdown Skip works after the ad ends without a player API', ({ player, video, button, calls }) => {

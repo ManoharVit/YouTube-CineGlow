@@ -27,6 +27,14 @@ async function popup(t, { granted = [], sync = {} } = {}) {
     elements.set('#' + id, el);
   }
   const get = id => document.getElementById(id);
+  const reset = get('resetDialog');
+  reset.showModal = () => { reset.open = true; };
+  reset.close = value => {
+    assert.equal(reset.open, true);
+    reset.open = false;
+    reset.returnValue = value;
+    reset.dispatchEvent(new Event('close'));
+  };
   const dialog = get('lookupConsent');
   dialog.showModal = () => { dialog.open = true; };
   dialog.close = () => { dialog.open = false; };
@@ -146,6 +154,7 @@ test('CWS-T18 Reset Tools revokes all service access and leaves glow untouched',
     assert.equal(chrome.storage.local._data[CINEGLOW_LOOKUPS[key].consentKey], true);
   }
   get('toolsReset').click();
+  get('resetDialog').close('reset');
   await settle();
   expectOff();
   assert.equal(chrome.storage.sync._data.opacity, 32);
@@ -166,6 +175,7 @@ test('CWS-T19 Reset All and host removal both prevent late approval from re-enab
   get('lookupAllow').click();
   assert.equal(get('returnDislikes').disabled, true);
   get('reset').click();
+  get('resetDialog').close('reset');
   await settle();
   deferred.resolve();
   await settle();
