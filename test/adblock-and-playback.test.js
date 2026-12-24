@@ -47,12 +47,12 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     // Verify ad tracking endpoints ARE blocked (aggressive Brave-style blocking)
     const blockedUrls = rules.map(r => r.condition?.urlFilter || '');
     assert.strictEqual(
-      blockedUrls.some(u => u.includes('doubleclick.net')),
+      blockedUrls.some(filter => filter === '||doubleclick.net'),
       true,
       'rules/adblock.json must block doubleclick.net'
     );
     assert.strictEqual(
-      blockedUrls.some(u => u.includes('googlesyndication.com')),
+      blockedUrls.some(filter => filter === '||googlesyndication.com'),
       true,
       'rules/adblock.json must block googlesyndication.com'
     );
@@ -62,8 +62,8 @@ describe('AdBlock Rules & Video Playback Integrity', () => {
     const scopedRuleIds = [1, 2, 3, 4, 8, 11];
     for (const rule of rules) {
       if (scopedRuleIds.includes(rule.id)) {
-        assert.ok(
-          Array.isArray(rule.condition.initiatorDomains) && rule.condition.initiatorDomains.includes('youtube.com'),
+        assert.deepStrictEqual(
+          rule.condition.initiatorDomains, ['youtube.com'],
           `Rule ${rule.id} must scope initiatorDomains to ["youtube.com"]`
         );
       }

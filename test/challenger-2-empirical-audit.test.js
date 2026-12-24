@@ -9,6 +9,7 @@ const { test, describe, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { wildcardSource } = require('./helpers/match-pattern');
 const { performance } = require('node:perf_hooks');
 const events = require('node:events');
 
@@ -150,7 +151,7 @@ describe('Empirical Challenger 2: SaaS Isolation, Network Outages & Kill-Switch 
         }
 
         // Path check (simple wildcard support)
-        const pathRegex = new RegExp('^' + path.replace(/\./g, '\\.').replace(/\*/g, '.*') + '$');
+        const pathRegex = new RegExp('^/' + wildcardSource(path) + '$');
         return pathRegex.test(parsed.pathname + parsed.search);
       }
 

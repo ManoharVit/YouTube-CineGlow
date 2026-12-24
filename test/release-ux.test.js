@@ -586,7 +586,8 @@ test('CWS-T22 every lookup excludes credentials, referrer and redirects', async 
   const sent = [];
   const { query } = worker(serviceKeys, async (url, options) => {
     sent.push({ url, options });
-    return new Response(url.includes('storage.googleapis.com') ? '<annotations/>' : '[]');
+    const isArchive = new URL(url).origin === 'https://storage.googleapis.com';
+    return new Response(isArchive ? '<annotations/>' : '[]');
   });
   for (const type of Object.values(serviceTypes)) assert.equal((await query(type)).success, true);
   assert.equal(sent.length, 3);

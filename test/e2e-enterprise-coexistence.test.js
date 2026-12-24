@@ -74,27 +74,15 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'manifest.json'), 'utf8'));
 const managedSchema = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'managed-schema.json'), 'utf8'));
 
-/**
- * Compiles a Chromium match pattern into a RegExp.
- */
-function matchPatternToRegExp(pattern) {
-  if (pattern === '<all_urls>') return /^https?:\/\/.+/;
-  const m = pattern.match(/^(\*|http|https|file|ftp):\/\/(\*|(?:\*\.)?[^/*]+)?(\/.*)$/);
-  if (!m) return null;
-  const [, scheme, host, p] = m;
-  let rx = '^';
-  rx += scheme === '*' ? 'https?' : scheme;
-  rx += ':\\/\\/';
-  if (host === '*') {
-    rx += '[^/]+';
-  } else if (host.startsWith('*.')) {
-    rx += '(?:[^/]+\\.)?' + host.slice(2).replace(/\./g, '\\.');
-  } else {
-    rx += host.replace(/\./g, '\\.');
-  }
-  rx += p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$';
-  return new RegExp(rx);
-}
+const { matchPatternToRegExp } = require('./helpers/match-pattern');
+
+test('Match patterns keep punctuation literal and support wildcards', () => {
+  const rx = matchPatternToRegExp('*://*.youtube.com/a+b[1]?v=*');
+  assert.ok(rx.test('https://www.youtube.com/a+b[1]?v=42'));
+  assert.ok(rx.test('http://youtube.com/a+b[1]?v=42'));
+  assert.equal(rx.test('https://youtubeXcom/a+b[1]?v=42'), false);
+  assert.equal(rx.test('https://youtube.com/aaab1v=42'), false);
+});
 
 /**
  * Tests whether any content script in manifest matches the given URL.
@@ -613,7 +601,8 @@ describe('Tier 1: Feature Coverage (70 Tests)', () => {
     test('T1-F07-05: Rejection of Untrusted IdP Redirect URIs & Token Signature Verification', () => {
       const trustedDomain = 'https://login.microsoftonline.com';
       const maliciousUrl = 'https://evil.com/callback';
-      assert.strictEqual(maliciousUrl.startsWith(trustedDomain), false);
+      assert.notStrictEqual(new URL(maliciousUrl).origin, trustedDomain);
+      assert.notStrictEqual(new URL(`${trustedDomain}.example.org/callback`).origin, trustedDomain);
     });
   });
 

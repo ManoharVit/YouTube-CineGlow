@@ -6,6 +6,7 @@ const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { matchPatternToRegExp } = require('./helpers/match-pattern');
 require('../shared/defaults');
 const { performance } = require('node:perf_hooks');
 
@@ -47,7 +48,7 @@ describe('Enterprise Co-existence & InfoSec VAPT Suite', () => {
     for (const entry of contentScripts) {
       for (const pattern of entry.matches) {
         assert.ok(
-          pattern.includes('youtube.com'),
+          pattern === '*://*.youtube.com/*',
           `Match pattern '${pattern}' must be restricted to YouTube domains`
         );
         assert.strictEqual(
@@ -63,11 +64,7 @@ describe('Enterprise Co-existence & InfoSec VAPT Suite', () => {
       const url = new URL(domain);
       for (const entry of contentScripts) {
         for (const pattern of entry.matches) {
-          const regexStr = '^' + pattern
-            .replace(/\./g, '\\.')
-            .replace(/\*/g, '.*')
-            .replace(/\//g, '\\/') + '$';
-          const rx = new RegExp(regexStr);
+          const rx = matchPatternToRegExp(pattern);
           assert.strictEqual(
             rx.test(url.href),
             false,
@@ -361,11 +358,7 @@ describe('Enterprise Co-existence & InfoSec VAPT Suite', () => {
       const t0 = performance.now();
       for (const entry of contentScripts) {
         for (const pattern of entry.matches) {
-          const regexStr = '^' + pattern
-            .replace(/\./g, '\\.')
-            .replace(/\*/g, '.*')
-            .replace(/\//g, '\\/') + '$';
-          if (new RegExp(regexStr).test(url.href)) {
+          if (matchPatternToRegExp(pattern).test(url.href)) {
             matched = true;
           }
         }
